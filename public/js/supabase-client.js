@@ -7,12 +7,15 @@
 (function (global) {
   'use strict';
 
-  const SUPABASE_REST_URL = 'https://kwjmzugilxbuqlrgangt.supabase.co/rest/v1';
+  const SUPABASE_BASE_URL = 'https://kwjmzugilxbuqlrgangt.supabase.co';
+  const SUPABASE_REST_URL = `${SUPABASE_BASE_URL}/rest/v1`;
   const SUPABASE_ANON_KEY = 'sb_publishable_XafHR40fyOY_VKGKLn-paA_QDa_2xb6';
+  const STORAGE_BUCKET = 'ticket-photos';
 
   global.ETIKET_CONFIG = {
     SUPABASE_REST_URL,
-    SUPABASE_ANON_KEY
+    SUPABASE_ANON_KEY,
+    STORAGE_BUCKET
   };
 
   if (!global._originalFetch) {
@@ -223,6 +226,89 @@
     return text || fallbackMsg || 'Terjadi kesalahan pada koneksi Supabase';
   }
 
+  function getSessionToken(options) {
+    const fromHeader = options && options.headers && (options.headers['x-session-token'] || options.headers['X-Session-Token']);
+    if (fromHeader) return String(fromHeader).trim();
+    try {
+      return localStorage.getItem('etiket_session_token') || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function setSessionToken(token) {
+    try {
+      if (token) localStorage.setItem('etiket_session_token', String(token));
+      else localStorage.removeItem('etiket_session_token');
+    } catch (e) {}
+  }
+
+  async function callSupabaseRpc(fnName, body = {}) {
+    return supabaseRequest(`/rpc/${fnName}`, {
+      method: 'POST',
+      body
+    });
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const parts = String(dataUrl || '').split(',');
+    const meta = parts[0] || '';
+    const b64 = parts[1] || '';
+    const mimeMatch = meta.match(/data:([^;]+);base64/i);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  async function uploadCompressedImageToStorage(fileOrBlob, folder = 'complaints') {
+    const compressedDataUrl = await compressImageFile(fileOrBlob, {
+      maxDim: 960,
+      quality: 0.70,
+      maxLength: 450000
+    });
+    if (!compressedDataUrl || !compressedDataUrl.startsWith('data:image/')) {
+      return compressedDataUrl;
+    }
+    try {
+      const blob = dataUrlToBlob(compressedDataUrl);
+      const ext = blob.type === 'image/png' ? 'png' : 'jpg';
+      const rand = Math.random().toString(36).slice(2, 8);
+      const objectPath = `${folder}/${Date.now()}_${rand}.${ext}`;
+      const uploadRes = await global._originalFetch(`${SUPABASE_BASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${objectPath}`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': blob.type || 'image/jpeg'
+        },
+        body: blob
+      });
+      if (uploadRes.ok) {
+        return `${SUPABASE_BASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${objectPath}`;
+      }
+    } catch (e) {
+      console.warn('[Storage] Upload fallback to DataURL:', e.message);
+    }
+    return compressedDataUrl;
+  }
+
+  async function imageUrlToDataUrl(url) {
+    if (!url) return '';
+    const str = String(url).trim();
+    if (str.startsWith('data:image/')) return str;
+    const res = await global._originalFetch(str);
+    if (!res.ok) throw new Error(`Gagal memuat gambar (${res.status})`);
+    const blob = await res.blob();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca data gambar'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
   async function supabaseRequest(path, options = {}) {
     const method = options.method || 'GET';
     const headers = Object.assign(
@@ -323,13 +409,11 @@
     });
   }
 
-  async function fetchSettingsMap() {
-    const rows = await supabaseRequest('/system_settings?select=key,value');
-    const map = {};
-    (rows || []).forEach(r => {
-      map[r.key] = r.value;
+  async function fetchSettingsMap(options) {
+    const res = await callSupabaseRpc('etiket_get_settings', {
+      p_token: getSessionToken(options) || null
     });
-    return map;
+    return res && typeof res === 'object' ? res : {};
   }
 
   async function insertTicketLog(ticketId, userName, action, notes, userId = null) {
@@ -401,45 +485,30 @@
       return jsonResponse({ error: 'Username dan password wajib diisi' }, 400);
     }
 
-    const lower = rawUsername.toLowerCase();
-    const lookupUsername = (lower === 'purafajar' || lower === 'putrafajar') ? 'fajar' : rawUsername;
+    const res = await callSupabaseRpc('etiket_login', {
+      p_username: rawUsername,
+      p_password: password
+    });
 
-    const rows = await supabaseRequest(
-      `/users?or=(username.ilike.${encodeURIComponent(lookupUsername)},email.ilike.${encodeURIComponent(rawUsername)})&is_active=neq.0`
-    );
-
-    if (!rows || rows.length === 0) {
-      return jsonResponse({ error: 'Username atau password salah' }, 401);
+    if (!res || !res.ok || !res.user) {
+      return jsonResponse({ error: (res && res.error) || 'Username atau password salah' }, 401);
     }
 
-    const user = rows[0];
-    let matched = false;
-    const bcryptLib = await getBcryptLib();
+    setSessionToken(res.token || '');
+    return jsonResponse({ user: res.user, token: res.token }, 200);
+  }
 
-    if (bcryptLib && typeof bcryptLib.compareSync === 'function' && user.password_hash) {
-      try {
-        matched = bcryptLib.compareSync(password, user.password_hash);
-      } catch (e) {
-        matched = false;
-      }
+  async function handleAuthLogout(options) {
+    const token = getSessionToken(options);
+    if (token) {
+      await callSupabaseRpc('etiket_logout', { p_token: token }).catch(() => {});
     }
-
-    if (!matched && user.password_hash && !String(user.password_hash).startsWith('$2')) {
-      matched = user.password_hash === password;
-    }
-
-    if (!matched) {
-      return jsonResponse({ error: 'Username atau password salah' }, 401);
-    }
-
-    const safeUser = Object.assign({}, user);
-    delete safeUser.password_hash;
-    const token = 'sb_' + btoa(unescape(encodeURIComponent(JSON.stringify(safeUser))));
-    return jsonResponse({ user: safeUser, token }, 200);
+    setSessionToken('');
+    return jsonResponse({ ok: true }, 200);
   }
 
   const TICKET_DIGEST_COLS = 'id,status,assigned_to,assigned_to_name,priority,updated_at,title,created_at';
-  const TICKET_SUMMARY_COLS = 'id,ticket_no,room_id,room_name,category_id,category_name,reporter_name,reporter_phone,reporter_email,reporter_role,title,description,priority,channel,status,assigned_to,assigned_to_name,assigned_at,target_response_time,actual_response_time,target_resolve_time,actual_resolve_time,sla_status,pending_reason,resolution_notes,improvement_suggestion,wa_sent_at,satisfaction_rating,satisfaction_feedback,created_at,updated_at,resolved_at,closed_at';
+  const TICKET_SUMMARY_COLS = 'id,ticket_no,room_id,room_name,category_id,category_name,asset_id,asset_name,reporter_name,reporter_phone,reporter_email,reporter_role,title,description,priority,channel,status,assigned_to,assigned_to_name,assigned_at,target_response_time,actual_response_time,target_resolve_time,actual_resolve_time,sla_status,pending_reason,pending_started_at,paused_minutes,resolution_notes,improvement_suggestion,wa_sent_at,satisfaction_rating,satisfaction_feedback,created_at,updated_at,resolved_at,closed_at';
 
   async function handleGetTickets(queryString) {
     const params = new URLSearchParams(queryString);
@@ -555,6 +624,7 @@
 
     const roomId = fields.room_id ? parseInt(fields.room_id, 10) : null;
     const categoryId = fields.category_id ? parseInt(fields.category_id, 10) : null;
+    const assetId = fields.asset_id ? parseInt(fields.asset_id, 10) : null;
     const reporterName = (fields.reporter_name || '').trim();
     const reporterPhone = (fields.reporter_phone || '').trim();
     const reporterEmail = (fields.reporter_email || '').trim() || null;
@@ -566,15 +636,18 @@
       return jsonResponse({ error: 'Ruangan, Nama Pelapor, No. WhatsApp, dan Rincian kendala wajib diisi' }, 400);
     }
 
-    const [roomRows, catRows, settings] = await Promise.all([
+    const [roomRows, catRows, assetRows, settings] = await Promise.all([
       supabaseRequest(`/rooms?select=id,name&id=eq.${roomId}&limit=1`),
       categoryId ? supabaseRequest(`/categories?select=*&id=eq.${categoryId}&limit=1`) : Promise.resolve([]),
+      assetId ? supabaseRequest(`/assets?select=id,name&id=eq.${assetId}&limit=1`).catch(() => []) : Promise.resolve([]),
       fetchSettingsMap().catch(() => ({}))
     ]);
 
     const roomName = roomRows && roomRows[0] ? roomRows[0].name : 'Ruangan Umum';
     const cat = catRows && catRows[0] ? catRows[0] : null;
     const categoryName = cat ? cat.name : 'Umum';
+    const assetRow = assetRows && assetRows[0] ? assetRows[0] : null;
+    const assetName = assetRow ? assetRow.name : null;
 
     const allowedPriorities = ['critical', 'high', 'medium', 'low'];
     const rawPriority = (fields.priority || '').trim().toLowerCase();
@@ -588,7 +661,7 @@
 
     let photoUrl = fields.photo_url || null;
     if (files.photo) {
-      photoUrl = await compressImageFile(files.photo, { maxDim: 960, quality: 0.70, maxLength: 450000 });
+      photoUrl = await uploadCompressedImageToStorage(files.photo, 'complaints');
     }
 
     const slaHoursMap = {
@@ -597,8 +670,8 @@
       medium: parseFloat(settings.sla_medium_hours) || 8,
       low: parseFloat(settings.sla_low_hours) || 24
     };
-    const resolveHours = slaHoursMap[priority] || (cat && cat.sla_resolve_hours) || 4;
-    const responseMinutes = (cat && cat.sla_response_minutes) || 30;
+    const resolveHours = (cat && Number(cat.sla_resolve_hours)) || slaHoursMap[priority] || 4;
+    const responseMinutes = (cat && Number(cat.sla_response_minutes)) || 30;
     const now = Date.now();
     const targetResponseTime = new Date(now + responseMinutes * 60 * 1000).toISOString();
     const targetResolveTime = new Date(now + resolveHours * 3600 * 1000).toISOString();
@@ -620,6 +693,8 @@
             room_name: roomName,
             category_id: categoryId,
             category_name: categoryName,
+            asset_id: assetRow ? assetRow.id : null,
+            asset_name: assetName,
             reporter_name: reporterName,
             reporter_phone: reporterPhone,
             reporter_email: reporterEmail,
@@ -649,8 +724,18 @@
         created.id,
         reporterName,
         'TIKET DIBUAT',
-        `Tiket dibuat melalui jalur ${channel} (Prioritas: ${priority.toUpperCase()})`
+        `Tiket dibuat melalui jalur ${channel} (Prioritas: ${priority.toUpperCase()})${assetName ? ' [Aset: ' + assetName + ']' : ''}`
       );
+
+      // Trigger Cloudflare Worker server-side notification relay when running on static production host
+      const host = (global.location && global.location.hostname) || '';
+      if (host && !isLocalHostname(host) && typeof global._originalFetch === 'function') {
+        global._originalFetch('/api/gateway/notify-ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event: 'created', ticket: created })
+        }).catch(() => {});
+      }
     }
 
     return jsonResponse({ success: true, message: 'Tiket berhasil dibuat', ticket: created }, 201);
@@ -665,9 +750,9 @@
       return jsonResponse({ error: 'ID teknisi wajib dipilih' }, 400);
     }
 
-    const [ticketRows, userRows] = await Promise.all([
+    const [ticketRows, usersRpc] = await Promise.all([
       supabaseRequest(`/tickets?select=${TICKET_SUMMARY_COLS}&id=eq.${ticketId}&limit=1`),
-      supabaseRequest(`/users?select=id,name,username,role,phone&id=eq.${techId}&limit=1`)
+      callSupabaseRpc('etiket_list_users', { p_token: getSessionToken(options), p_only_tech: false })
     ]);
 
     if (!ticketRows || ticketRows.length === 0) {
@@ -677,11 +762,13 @@
     if (ticket.status === 'resolved' || ticket.status === 'closed') {
       return jsonResponse({ error: 'Tiket ini telah selesai dikerjakan dan dikunci permanen.' }, 400);
     }
-    if (!userRows || userRows.length === 0) {
+    if (!usersRpc || !usersRpc.ok) {
+      return jsonResponse({ error: 'Sesi login tidak valid, silakan login ulang.', code: 'SESSION_EXPIRED' }, 401);
+    }
+    const tech = (usersRpc.users || []).find(u => Number(u.id) === techId);
+    if (!tech) {
       return jsonResponse({ error: 'Data teknisi tidak ditemukan' }, 404);
     }
-
-    const tech = userRows[0];
     const nowIso = new Date().toISOString();
     const nextStatus = (ticket.status === 'in_progress' || ticket.status === 'pending')
       ? ticket.status
@@ -758,7 +845,7 @@
       return jsonResponse({ error: 'Status tiket wajib dipilih' }, 400);
     }
 
-    const ticketRows = await supabaseRequest(`/tickets?select=id,status,reporter_phone,wa_sent_at,actual_response_time,resolved_at,actual_resolve_time,target_resolve_time&id=eq.${ticketId}&limit=1`);
+    const ticketRows = await supabaseRequest(`/tickets?select=id,status,reporter_phone,wa_sent_at,actual_response_time,resolved_at,actual_resolve_time,target_resolve_time,pending_started_at,paused_minutes&id=eq.${ticketId}&limit=1`);
     if (!ticketRows || ticketRows.length === 0) {
       return jsonResponse({ error: 'Tiket tidak ditemukan' }, 404);
     }
@@ -786,12 +873,23 @@
       updated_at: nowIso
     };
 
+    // SLA Pause calculation when entering/leaving 'pending'
+    let effectiveTargetResolve = currentTicket.target_resolve_time;
+    if (status === 'pending' && currentTicket.status !== 'pending') {
+      patchData.pending_started_at = nowIso;
+    } else if (status !== 'pending' && currentTicket.status === 'pending' && currentTicket.pending_started_at) {
+      const pauseMs = Math.max(0, Date.now() - new Date(currentTicket.pending_started_at).getTime());
+      const pausedDelta = Math.round(pauseMs / 60000);
+      patchData.pending_started_at = null;
+      patchData.paused_minutes = (Number(currentTicket.paused_minutes) || 0) + pausedDelta;
+      if (effectiveTargetResolve && pauseMs > 0) {
+        effectiveTargetResolve = new Date(new Date(effectiveTargetResolve).getTime() + pauseMs).toISOString();
+        patchData.target_resolve_time = effectiveTargetResolve;
+      }
+    }
+
     if (files.proof_photo) {
-      patchData.proof_photo_url = await compressImageFile(files.proof_photo, {
-        maxDim: 960,
-        quality: 0.70,
-        maxLength: 450000
-      });
+      patchData.proof_photo_url = await uploadCompressedImageToStorage(files.proof_photo, 'proofs');
     } else if (fields.proof_photo_url) {
       patchData.proof_photo_url = fields.proof_photo_url;
     }
@@ -812,8 +910,8 @@
       if (status === 'closed') patchData.closed_at = nowIso;
       if (notes) patchData.resolution_notes = notes;
 
-      if (currentTicket.target_resolve_time) {
-        const deadline = new Date(currentTicket.target_resolve_time).getTime();
+      if (effectiveTargetResolve) {
+        const deadline = new Date(effectiveTargetResolve).getTime();
         patchData.sla_status = Date.now() <= deadline ? 'on_track' : 'breached';
       } else {
         patchData.sla_status = 'on_track';
@@ -874,11 +972,31 @@
     return jsonResponse({ success: true, message: 'Terima kasih atas penilaian kepuasan Anda', ticket: updatedTicket }, 200);
   }
 
-  async function handleDeleteTicket(ticketId) {
-    await supabaseRequest(`/notifications_log?ticket_id=eq.${ticketId}`, { method: 'DELETE' }).catch(() => {});
-    await supabaseRequest(`/ticket_logs?ticket_id=eq.${ticketId}`, { method: 'DELETE' }).catch(() => {});
-    await supabaseRequest(`/tickets?id=eq.${ticketId}`, { method: 'DELETE' });
-    return jsonResponse({ success: true, message: 'Tiket berhasil dihapus permanen' }, 200);
+  async function handleEditTicketMetadata(ticketId, options) {
+    const { fields } = await parseRequestBody(options);
+    const res = await callSupabaseRpc('etiket_manage_ticket', {
+      p_token: getSessionToken(options),
+      p_action: 'update',
+      p_id: parseInt(ticketId, 10),
+      p_payload: fields
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal memperbarui tiket' }, 403);
+    }
+    return jsonResponse({ success: true, ticket: res.ticket }, 200);
+  }
+
+  async function handleDeleteTicket(ticketId, options) {
+    const res = await callSupabaseRpc('etiket_manage_ticket', {
+      p_token: getSessionToken(options),
+      p_action: 'delete',
+      p_id: parseInt(ticketId, 10),
+      p_payload: {}
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal menghapus tiket' }, 403);
+    }
+    return jsonResponse({ success: true, message: res.message || 'Tiket berhasil dihapus permanen' }, 200);
   }
 
   const DEFAULT_CLOUD_ORIGIN = 'https://etiket-rsud-labuha.etiket-itrsudlabuha.workers.dev';
@@ -944,52 +1062,29 @@
 
   async function handleSaveRoom(roomId, options) {
     const { fields } = await parseRequestBody(options);
-    const name = (fields.name || '').trim();
-    const code = (fields.code || '').trim().toUpperCase();
-    const building = (fields.building || '').trim() || null;
-    const floor = (fields.floor || '').trim() || null;
-    const pic_name = (fields.pic_name || '').trim() || null;
-    const pic_phone = (fields.pic_phone || '').trim() || null;
-
-    if (!name || (!roomId && !code)) {
-      return jsonResponse({ error: 'Nama ruangan dan kode wajib diisi' }, 400);
-    }
-
-    if (roomId) {
-      const patch = { name, building, floor, pic_name, pic_phone };
-      if (code) patch.code = code;
-      const updated = await supabaseRequest(`/rooms?id=eq.${roomId}`, {
-        method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: patch
-      });
-      const room = Array.isArray(updated) ? updated[0] : updated;
-      return jsonResponse({ success: true, room }, 200);
-    }
-
-    const inserted = await supabaseRequest('/rooms', {
-      method: 'POST',
-      headers: { Prefer: 'return=representation' },
-      body: { name, code, building, floor, pic_name, pic_phone, is_active: 1 }
+    const res = await callSupabaseRpc('etiket_manage_room', {
+      p_token: getSessionToken(options),
+      p_action: 'save',
+      p_id: roomId ? parseInt(roomId, 10) : null,
+      p_payload: fields
     });
-    const room = Array.isArray(inserted) ? inserted[0] : inserted;
-    return jsonResponse({ success: true, room }, 201);
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal menyimpan ruangan' }, 400);
+    }
+    return jsonResponse({ success: true, room: res.room }, roomId ? 200 : 201);
   }
 
-  async function handleDeleteRoom(roomId) {
-    try {
-      await supabaseRequest(`/rooms?id=eq.${roomId}`, { method: 'DELETE' });
-    } catch (err) {
-      if (String(err.raw || '').includes('23503') || err.status === 409) {
-        await supabaseRequest(`/rooms?id=eq.${roomId}`, {
-          method: 'PATCH',
-          body: { is_active: 0 }
-        });
-      } else {
-        throw err;
-      }
+  async function handleDeleteRoom(roomId, options) {
+    const res = await callSupabaseRpc('etiket_manage_room', {
+      p_token: getSessionToken(options),
+      p_action: 'delete',
+      p_id: parseInt(roomId, 10),
+      p_payload: {}
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal menghapus ruangan' }, 403);
     }
-    return jsonResponse({ success: true, message: 'Ruangan berhasil dihapus' }, 200);
+    return jsonResponse({ success: true, message: res.message || 'Ruangan berhasil dihapus' }, 200);
   }
 
   async function handleGetCategories() {
@@ -997,110 +1092,136 @@
     return jsonResponse(categories || [], 200);
   }
 
-  async function handleGetUsers(withTicketCounts) {
-    const userCols = 'id,username,name,role,phone,email,room_id,specialization,is_active,created_at';
-    const [users, tickets] = await Promise.all([
-      supabaseRequest(`/users?select=${userCols}&is_active=neq.0&order=id.asc`),
-      withTicketCounts ? supabaseRequestAllPages('/tickets?select=id,assigned_to,status') : Promise.resolve(null)
-    ]);
+  async function handleSaveCategory(catId, options) {
+    const { fields } = await parseRequestBody(options);
+    const res = await callSupabaseRpc('etiket_manage_category', {
+      p_token: getSessionToken(options),
+      p_action: 'save',
+      p_id: catId ? parseInt(catId, 10) : null,
+      p_payload: fields
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal menyimpan kategori' }, 400);
+    }
+    return jsonResponse({ success: true, category: res.category }, catId ? 200 : 201);
+  }
 
-    const list = users || [];
-    if (withTicketCounts && Array.isArray(tickets)) {
+  async function handleDeleteCategory(catId, options) {
+    const res = await callSupabaseRpc('etiket_manage_category', {
+      p_token: getSessionToken(options),
+      p_action: 'delete',
+      p_id: parseInt(catId, 10),
+      p_payload: {}
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal menghapus kategori' }, 403);
+    }
+    return jsonResponse({ success: true, message: res.message || 'Kategori dihapus' }, 200);
+  }
+
+  async function handleGetAssets(queryString) {
+    const params = new URLSearchParams(queryString || '');
+    const roomId = params.get('roomId');
+    let path = '/assets?select=*&is_active=neq.0';
+    if (roomId && /^\d+$/.test(roomId)) {
+      path += `&room_id=eq.${roomId}`;
+    }
+    path += '&order=room_name.asc.nullslast,name.asc,id.desc';
+    const rows = await supabaseRequest(path);
+    return jsonResponse(rows || [], 200);
+  }
+
+  async function handleAssetQr(assetId, queryString) {
+    const rows = await supabaseRequest(`/assets?select=*&id=eq.${assetId}&limit=1`);
+    if (!rows || rows.length === 0) {
+      return jsonResponse({ error: 'Aset tidak ditemukan' }, 404);
+    }
+    const asset = rows[0];
+    const origin = await resolvePublicOrigin(queryString);
+    const roomParam = asset.room_id ? `id=${asset.room_id}&` : '';
+    const reportUrl = `${origin}/lapor.html?${roomParam}asset=${encodeURIComponent(asset.id)}`;
+    const qrDataUrl = await generateQrDataUrl(reportUrl, 320);
+    return jsonResponse({ asset, reportUrl, qrDataUrl }, 200);
+  }
+
+  async function handleSaveAsset(assetId, options) {
+    const { fields } = await parseRequestBody(options);
+    const res = await callSupabaseRpc('etiket_manage_asset', {
+      p_token: getSessionToken(options),
+      p_action: 'save',
+      p_id: assetId ? parseInt(assetId, 10) : null,
+      p_payload: fields
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal menyimpan aset' }, 400);
+    }
+    return jsonResponse({ success: true, asset: res.asset }, assetId ? 200 : 201);
+  }
+
+  async function handleDeleteAsset(assetId, options) {
+    const res = await callSupabaseRpc('etiket_manage_asset', {
+      p_token: getSessionToken(options),
+      p_action: 'delete',
+      p_id: parseInt(assetId, 10),
+      p_payload: {}
+    });
+    if (!res || !res.ok) {
+      return jsonResponse({ error: (res && res.error) || 'Gagal menghapus aset' }, 403);
+    }
+    return jsonResponse({ success: true, message: res.message || 'Aset dihapus' }, 200);
+  }
+
+  async function handleGetUsers(withTicketCounts, options) {
+    const rpc = await callSupabaseRpc('etiket_list_users', {
+      p_token: getSessionToken(options),
+      p_only_tech: Boolean(withTicketCounts)
+    });
+    if (!rpc || !rpc.ok) {
+      return jsonResponse({ error: 'Sesi login tidak valid atau berakhir. Silakan login ulang.', code: 'SESSION_EXPIRED' }, 401);
+    }
+    const list = rpc.users || [];
+    if (withTicketCounts) {
+      const tickets = await supabaseRequestAllPages('/tickets?select=id,assigned_to,status').catch(() => []);
       const counts = {};
-      tickets.forEach(t => {
+      (tickets || []).forEach(t => {
         if (!t.assigned_to) return;
         if (!counts[t.assigned_to]) counts[t.assigned_to] = { active: 0, resolved: 0 };
-        if (t.status === 'resolved' || t.status === 'closed') {
-          counts[t.assigned_to].resolved++;
-        } else {
-          counts[t.assigned_to].active++;
-        }
+        if (t.status === 'resolved' || t.status === 'closed') counts[t.assigned_to].resolved++;
+        else counts[t.assigned_to].active++;
       });
       return jsonResponse(
-        list.map(u =>
-          Object.assign({}, u, {
-            active_tickets: (counts[u.id] && counts[u.id].active) || 0,
-            resolved_tickets: (counts[u.id] && counts[u.id].resolved) || 0
-          })
-        ),
+        list.map(u => Object.assign({}, u, {
+          active_tickets: (counts[u.id] && counts[u.id].active) || 0,
+          resolved_tickets: (counts[u.id] && counts[u.id].resolved) || 0
+        })),
         200
       );
     }
-
     return jsonResponse(list, 200);
   }
 
   async function handleSaveUser(userId, options) {
     const { fields } = await parseRequestBody(options);
-    const name = (fields.name || '').trim();
-    const username = (fields.username || '').trim();
-    const role = (fields.role || 'teknisi').trim();
-    const phone = (fields.phone || '').trim() || null;
-    const email = (fields.email || '').trim() || null;
-    const specialization = (fields.specialization || '').trim() || null;
-    const password = fields.password || '';
-
-    if (!name || (!userId && (!username || !password))) {
-      return jsonResponse({ error: 'Nama, username, dan password wajib diisi' }, 400);
-    }
-
-    let passwordHash = null;
-    if (password) {
-      const bcryptLib = await getBcryptLib();
-      if (!bcryptLib || typeof bcryptLib.hashSync !== 'function') {
-        throw new Error('Library enkripsi password belum tersedia');
-      }
-      passwordHash = bcryptLib.hashSync(password, 10);
-    }
-
-    if (userId) {
-      const patch = { name, role, phone, email, specialization };
-      if (username) patch.username = username;
-      if (passwordHash) patch.password_hash = passwordHash;
-
-      const updated = await supabaseRequest(`/users?id=eq.${userId}`, {
-        method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: patch
-      });
-      const user = Array.isArray(updated) ? updated[0] : updated;
-      if (user) delete user.password_hash;
-      return jsonResponse({ success: true, user }, 200);
-    }
-
-    const inserted = await supabaseRequest('/users', {
-      method: 'POST',
-      headers: { Prefer: 'return=representation' },
-      body: {
-        name,
-        username,
-        role,
-        password_hash: passwordHash,
-        phone,
-        email,
-        specialization,
-        is_active: 1
-      }
+    const rpc = await callSupabaseRpc('etiket_save_user', {
+      p_token: getSessionToken(options),
+      p_id: userId ? parseInt(userId, 10) : null,
+      p_payload: fields
     });
-    const user = Array.isArray(inserted) ? inserted[0] : inserted;
-    if (user) delete user.password_hash;
-    return jsonResponse({ success: true, user }, 201);
+    if (!rpc || !rpc.ok) {
+      return jsonResponse({ error: (rpc && rpc.error) || 'Gagal menyimpan data pengguna' }, 403);
+    }
+    return jsonResponse({ success: true, user: rpc.user }, userId ? 200 : 201);
   }
 
-  async function handleDeleteUser(userId) {
-    try {
-      await supabaseRequest(`/users?id=eq.${userId}`, { method: 'DELETE' });
-    } catch (err) {
-      if (String(err.raw || '').includes('23503') || err.status === 409) {
-        await supabaseRequest(`/users?id=eq.${userId}`, {
-          method: 'PATCH',
-          body: { is_active: 0 }
-        });
-      } else {
-        throw err;
-      }
+  async function handleDeleteUser(userId, options) {
+    const rpc = await callSupabaseRpc('etiket_delete_user', {
+      p_token: getSessionToken(options),
+      p_id: parseInt(userId, 10)
+    });
+    if (!rpc || !rpc.ok) {
+      return jsonResponse({ error: (rpc && rpc.error) || 'Gagal menghapus akun pengguna' }, 403);
     }
-    return jsonResponse({ success: true, message: 'Akun pengguna berhasil dihapus' }, 200);
+    return jsonResponse({ success: true, message: rpc.message || 'Akun pengguna berhasil dihapus' }, 200);
   }
 
   async function handleReportsStats() {
@@ -1128,28 +1249,21 @@
     return jsonResponse({ total, open, inProgress, resolved, slaCompliance }, 200);
   }
 
-  async function handleGetSettings() {
-    const map = await fetchSettingsMap();
+  async function handleGetSettings(options) {
+    const map = await fetchSettingsMap(options);
     return jsonResponse(map, 200);
   }
 
   async function handleSaveSettings(options) {
     const { fields } = await parseRequestBody(options);
-    const nowIso = new Date().toISOString();
-    const rows = Object.entries(fields).map(([key, value]) => ({
-      key,
-      value: value === null || value === undefined ? '' : String(value),
-      updated_at: nowIso
-    }));
-
-    if (rows.length > 0) {
-      await supabaseRequest('/system_settings?on_conflict=key', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-        body: rows
-      });
+    const rpc = await callSupabaseRpc('etiket_save_settings', {
+      p_token: getSessionToken(options),
+      p_entries: fields
+    });
+    if (!rpc || !rpc.ok) {
+      return jsonResponse({ error: (rpc && rpc.error) || 'Gagal menyimpan pengaturan' }, 403);
     }
-    return jsonResponse({ success: true, message: 'Pengaturan disimpan ke Supabase' }, 200);
+    return jsonResponse({ success: true, message: rpc.message || 'Pengaturan disimpan ke Supabase' }, 200);
   }
 
   async function handleGetNotificationLogs() {
@@ -1157,46 +1271,42 @@
     return jsonResponse(rows || [], 200);
   }
 
-  async function handleGetBackup(queryString) {
+  async function handleGetBackup(queryString, options) {
     const params = new URLSearchParams(queryString || '');
     const recordTimestamp = params.get('record') !== '0';
     const generatedAt = new Date().toISOString();
+    const token = getSessionToken(options);
 
     const [
       tickets,
       ticketLogs,
       rooms,
       categories,
-      users,
+      assets,
+      usersRpc,
       notificationsLog,
       systemSettings
     ] = await Promise.all([
-      supabaseRequest('/tickets?select=*&order=id.asc'),
-      supabaseRequest('/ticket_logs?select=*&order=id.asc'),
+      supabaseRequestAllPages('/tickets?select=*&order=id.asc'),
+      supabaseRequestAllPages('/ticket_logs?select=*&order=id.asc'),
       supabaseRequest('/rooms?select=*&order=id.asc'),
       supabaseRequest('/categories?select=*&order=id.asc'),
-      supabaseRequest('/users?select=id,username,name,role,phone,email,specialization,is_active,created_at&order=id.asc'),
+      supabaseRequest('/assets?select=*&order=id.asc').catch(() => []),
+      callSupabaseRpc('etiket_list_users', { p_token: token, p_only_tech: false }).catch(() => ({ users: [] })),
       supabaseRequest('/notifications_log?select=*&order=id.desc&limit=1000'),
       supabaseRequest('/system_settings?select=*&order=key.asc')
     ]);
 
-    if (recordTimestamp) {
-      try {
-        await supabaseRequest('/system_settings?on_conflict=key', {
-          method: 'POST',
-          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-          body: [{ key: 'last_backup_at', value: generatedAt, updated_at: generatedAt }]
-        });
-      } catch (err) {
-        console.warn('[Backup] Gagal mencatat last_backup_at di Supabase:', err.message);
-      }
+    if (recordTimestamp && token) {
+      await callSupabaseRpc('etiket_record_backup_at', { p_token: token, p_iso: generatedAt }).catch(() => {});
     }
 
     const safeTickets = Array.isArray(tickets) ? tickets : [];
     const safeLogs = Array.isArray(ticketLogs) ? ticketLogs : [];
     const safeRooms = Array.isArray(rooms) ? rooms : [];
     const safeCategories = Array.isArray(categories) ? categories : [];
-    const safeUsers = Array.isArray(users) ? users : [];
+    const safeAssets = Array.isArray(assets) ? assets : [];
+    const safeUsers = Array.isArray(usersRpc?.users) ? usersRpc.users : [];
     const safeNotifLogs = Array.isArray(notificationsLog) ? notificationsLog : [];
     const safeSettings = Array.isArray(systemSettings) ? systemSettings : [];
 
@@ -1211,6 +1321,7 @@
         ticket_logs: safeLogs.length,
         rooms: safeRooms.length,
         categories: safeCategories.length,
+        assets: safeAssets.length,
         users: safeUsers.length,
         notifications_log: safeNotifLogs.length,
         system_settings: safeSettings.length
@@ -1220,6 +1331,7 @@
         ticket_logs: safeLogs,
         rooms: safeRooms,
         categories: safeCategories,
+        assets: safeAssets,
         users: safeUsers,
         notifications_log: safeNotifLogs,
         system_settings: safeSettings
@@ -1227,61 +1339,52 @@
     }, 200);
   }
 
+  async function handleRestoreBackup(options) {
+    const { fields } = await parseRequestBody(options);
+    const rpc = await callSupabaseRpc('etiket_restore_backup', {
+      p_token: getSessionToken(options),
+      p_bundle: fields
+    });
+    if (!rpc || !rpc.ok) {
+      return jsonResponse({ error: (rpc && rpc.error) || 'Gagal memulihkan data backup' }, 403);
+    }
+    return jsonResponse({ ok: true, restored: rpc.restored || {} }, 200);
+  }
+
   async function handleTestGateway(type, options) {
     const { fields } = await parseRequestBody(options);
-    const settings = await fetchSettingsMap().catch(() => ({}));
+    const token = getSessionToken(options);
+    const host = (global.location && global.location.hostname) || '';
+
+    // When deployed on Cloudflare Workers, dispatch real server-side relay
+    if (host && !isLocalHostname(host)) {
+      try {
+        const res = await global._originalFetch('/api/gateway/test', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-session-token': token
+          },
+          body: JSON.stringify(Object.assign({ type, sessionToken: token }, fields))
+        });
+        if (res.ok) {
+          const data = await res.json();
+          return jsonResponse(data, 200);
+        }
+      } catch (e) {
+        console.warn('[Gateway] Relay fallback:', e.message);
+      }
+    }
+
+    const settings = await fetchSettingsMap(options).catch(() => ({}));
 
     if (type === 'telegram') {
-      const token = (settings.telegram_bot_token || '').trim();
       const chatId = (fields.chatId || settings.telegram_chat_id || '').trim();
-      const text = '🔔 [TEST] SIM-ETIKET RSUD Labuha: Uji koneksi Telegram Bot berhasil!';
-
-      if (token && chatId && !token.includes('SAMPLE_')) {
-        try {
-          const tgRes = await global._originalFetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: chatId, text })
-          });
-          const tgData = await tgRes.json();
-          if (tgRes.ok && tgData.ok) {
-            await insertNotificationLog({
-              channel: 'telegram',
-              recipient: chatId,
-              title: 'Uji Coba Telegram',
-              message: text,
-              status: 'sent'
-            });
-            return jsonResponse({ status: 'sent', message: 'Pesan uji coba berhasil dikirim langsung ke Telegram!' }, 200);
-          }
-          const errDesc = (tgData && tgData.description) || `HTTP ${tgRes.status}`;
-          await insertNotificationLog({
-            channel: 'telegram',
-            recipient: chatId,
-            title: 'Uji Coba Telegram',
-            message: text,
-            status: 'failed',
-            error_message: errDesc
-          });
-          return jsonResponse({ status: 'failed', message: `Telegram menolak permintaan: ${errDesc}` }, 200);
-        } catch (tgErr) {
-          await insertNotificationLog({
-            channel: 'telegram',
-            recipient: chatId,
-            title: 'Uji Coba Telegram',
-            message: text,
-            status: 'failed',
-            error_message: tgErr.message
-          });
-          return jsonResponse({ status: 'failed', message: `Gagal menghubungi API Telegram: ${tgErr.message}` }, 200);
-        }
-      }
-
       await insertNotificationLog({
         channel: 'telegram',
         recipient: chatId || '-',
         title: 'Uji Coba Telegram (Simulasi)',
-        message: 'Token Telegram masih default/kosong. Uji coba dicatat di log.',
+        message: 'Token Telegram masih default/kosong atau diuji dari mode lokal static. Uji coba dicatat di log.',
         status: 'simulated'
       });
       return jsonResponse({
@@ -1317,7 +1420,7 @@
     });
     return jsonResponse({
       status: 'simulated',
-      message: 'Protokol SMTP memerlukan relay server lokal; uji coba dicatat sebagai simulasi di Log Notifikasi Supabase.'
+      message: 'Protokol SMTP memerlukan relay server lokal (atau isi Email Webhook / Resend API di Cloudflare Workers); uji coba dicatat sebagai simulasi di Log Notifikasi Supabase.'
     }, 200);
   }
 
@@ -1334,6 +1437,9 @@
       if (method === 'POST' && pathname === '/api/auth/login') {
         return await handleAuthLogin(options);
       }
+      if (method === 'POST' && pathname === '/api/auth/logout') {
+        return await handleAuthLogout(options);
+      }
 
       // Tickets
       if (method === 'GET' && pathname === '/api/tickets/latest-alert') {
@@ -1348,6 +1454,9 @@
       if (method === 'POST' && pathname === '/api/tickets') {
         return await handleCreateTicket(options);
       }
+      if (method === 'PUT' && /^\/api\/tickets\/\d+$/.test(pathname)) {
+        return await handleEditTicketMetadata(pathname.split('/')[3], options);
+      }
       if (method === 'PATCH' && /^\/api\/tickets\/\d+\/assign$/.test(pathname)) {
         return await handleAssignTicket(pathname.split('/')[3], options);
       }
@@ -1361,7 +1470,7 @@
         return await handleRateTicket(pathname.split('/')[3], options);
       }
       if (method === 'DELETE' && /^\/api\/tickets\/\d+$/.test(pathname)) {
-        return await handleDeleteTicket(pathname.split('/')[3]);
+        return await handleDeleteTicket(pathname.split('/')[3], options);
       }
 
       // Rooms
@@ -1381,20 +1490,46 @@
         return await handleSaveRoom(pathname.split('/')[3], options);
       }
       if (method === 'DELETE' && /^\/api\/rooms\/\d+$/.test(pathname)) {
-        return await handleDeleteRoom(pathname.split('/')[3]);
+        return await handleDeleteRoom(pathname.split('/')[3], options);
       }
 
       // Categories
       if (method === 'GET' && pathname === '/api/categories') {
         return await handleGetCategories();
       }
+      if (method === 'POST' && pathname === '/api/categories') {
+        return await handleSaveCategory(null, options);
+      }
+      if (method === 'PUT' && /^\/api\/categories\/\d+$/.test(pathname)) {
+        return await handleSaveCategory(pathname.split('/')[3], options);
+      }
+      if (method === 'DELETE' && /^\/api\/categories\/\d+$/.test(pathname)) {
+        return await handleDeleteCategory(pathname.split('/')[3], options);
+      }
+
+      // Assets
+      if (method === 'GET' && pathname === '/api/assets') {
+        return await handleGetAssets(queryString);
+      }
+      if (method === 'GET' && /^\/api\/assets\/\d+\/qr$/.test(pathname)) {
+        return await handleAssetQr(pathname.split('/')[3], queryString);
+      }
+      if (method === 'POST' && pathname === '/api/assets') {
+        return await handleSaveAsset(null, options);
+      }
+      if (method === 'PUT' && /^\/api\/assets\/\d+$/.test(pathname)) {
+        return await handleSaveAsset(pathname.split('/')[3], options);
+      }
+      if (method === 'DELETE' && /^\/api\/assets\/\d+$/.test(pathname)) {
+        return await handleDeleteAsset(pathname.split('/')[3], options);
+      }
 
       // Users
       if (method === 'GET' && pathname === '/api/users/technicians') {
-        return await handleGetUsers(true);
+        return await handleGetUsers(true, options);
       }
       if (method === 'GET' && pathname === '/api/users') {
-        return await handleGetUsers(false);
+        return await handleGetUsers(false, options);
       }
       if (method === 'POST' && pathname === '/api/users') {
         return await handleSaveUser(null, options);
@@ -1403,7 +1538,7 @@
         return await handleSaveUser(pathname.split('/')[3], options);
       }
       if (method === 'DELETE' && /^\/api\/users\/\d+$/.test(pathname)) {
-        return await handleDeleteUser(pathname.split('/')[3]);
+        return await handleDeleteUser(pathname.split('/')[3], options);
       }
 
       // Reports
@@ -1416,10 +1551,13 @@
         return await handleGetNotificationLogs();
       }
       if (method === 'GET' && pathname === '/api/settings/backup') {
-        return await handleGetBackup(queryString);
+        return await handleGetBackup(queryString, options);
+      }
+      if (method === 'POST' && pathname === '/api/settings/restore') {
+        return await handleRestoreBackup(options);
       }
       if (method === 'GET' && pathname === '/api/settings') {
-        return await handleGetSettings();
+        return await handleGetSettings(options);
       }
       if (method === 'POST' && pathname === '/api/settings') {
         return await handleSaveSettings(options);
@@ -1694,6 +1832,9 @@
   global.formatDurationDiff = formatDurationDiff;
   global.formatWorkDurationId = formatWorkDurationId;
   global.compressImageFile = compressImageFile;
+  global.imageUrlToDataUrl = imageUrlToDataUrl;
+  global.getEtiketSessionToken = getSessionToken;
+  global.setEtiketSessionToken = setSessionToken;
   global.generateQrDataUrl = generateQrDataUrl;
   global.buildRoomStickerPrintHtml = buildRoomStickerPrintHtml;
   global.printRoomStickersHtml = printRoomStickersHtml;

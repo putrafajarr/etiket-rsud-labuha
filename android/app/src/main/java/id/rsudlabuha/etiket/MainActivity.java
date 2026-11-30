@@ -125,15 +125,23 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void requestNotificationPermissionIfNeeded() {
+        java.util.List<String> needed = new java.util.ArrayList<>();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    new String[] { Manifest.permission.POST_NOTIFICATIONS },
-                    REQ_NOTIF_PERM
-                );
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
             }
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA);
+        }
+        if (!needed.isEmpty()) {
+            ActivityCompat.requestPermissions(
+                this,
+                needed.toArray(new String[0]),
+                REQ_NOTIF_PERM
+            );
         }
     }
 

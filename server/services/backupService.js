@@ -25,6 +25,7 @@ async function createDatabaseBackupBundle(options = {}) {
     ticketLogs,
     rooms,
     categories,
+    assets,
     users,
     notificationsLog,
     systemSettings
@@ -33,6 +34,7 @@ async function createDatabaseBackupBundle(options = {}) {
     query.all('SELECT * FROM ticket_logs ORDER BY id ASC'),
     query.all('SELECT * FROM rooms ORDER BY id ASC'),
     query.all('SELECT * FROM categories ORDER BY id ASC'),
+    query.all('SELECT * FROM assets ORDER BY id ASC').catch(() => []),
     query.all('SELECT id, username, name, role, phone, email, specialization, is_active, created_at FROM users ORDER BY id ASC'),
     query.all('SELECT * FROM notifications_log ORDER BY id DESC LIMIT 1000'),
     query.all('SELECT * FROM system_settings ORDER BY key ASC')
@@ -61,6 +63,7 @@ async function createDatabaseBackupBundle(options = {}) {
       ticket_logs: ticketLogs.length,
       rooms: rooms.length,
       categories: categories.length,
+      assets: assets.length,
       users: users.length,
       notifications_log: notificationsLog.length,
       system_settings: systemSettings.length
@@ -70,6 +73,7 @@ async function createDatabaseBackupBundle(options = {}) {
       ticket_logs: ticketLogs,
       rooms,
       categories,
+      assets,
       users,
       notifications_log: notificationsLog,
       system_settings: systemSettings

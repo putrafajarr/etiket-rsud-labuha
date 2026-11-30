@@ -135,10 +135,48 @@ async function initDb() {
   try {
     if (isSupabaseHttp) {
       await query.exec(`
+        CREATE TABLE IF NOT EXISTS public.assets (
+          id SERIAL PRIMARY KEY,
+          asset_code VARCHAR(80) UNIQUE NOT NULL,
+          name VARCHAR(200) NOT NULL,
+          asset_type VARCHAR(80) DEFAULT 'PC / Laptop',
+          brand_model VARCHAR(150),
+          serial_number VARCHAR(120),
+          room_id INTEGER REFERENCES public.rooms(id) ON DELETE SET NULL,
+          room_name VARCHAR(255),
+          condition VARCHAR(40) DEFAULT 'baik',
+          purchase_year INTEGER,
+          notes TEXT,
+          is_active INTEGER DEFAULT 1,
+          created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        );
         ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS improvement_suggestion TEXT;
         ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS wa_sent_at TIMESTAMPTZ;
+        ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS pending_started_at TIMESTAMPTZ;
+        ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS paused_minutes INTEGER DEFAULT 0;
+        ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS asset_id INTEGER;
+        ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS asset_name VARCHAR(200);
       `);
     } else {
+      await query.exec(`
+        CREATE TABLE IF NOT EXISTS assets (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          asset_code TEXT UNIQUE NOT NULL,
+          name TEXT NOT NULL,
+          asset_type TEXT DEFAULT 'PC / Laptop',
+          brand_model TEXT,
+          serial_number TEXT,
+          room_id INTEGER,
+          room_name TEXT,
+          condition TEXT DEFAULT 'baik',
+          purchase_year INTEGER,
+          notes TEXT,
+          is_active INTEGER DEFAULT 1,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
       const cols = await query.all('PRAGMA table_info(tickets)');
       const names = new Set((cols || []).map(c => c.name));
       if (!names.has('improvement_suggestion')) {
@@ -146,6 +184,18 @@ async function initDb() {
       }
       if (!names.has('wa_sent_at')) {
         await query.run('ALTER TABLE tickets ADD COLUMN wa_sent_at TEXT');
+      }
+      if (!names.has('pending_started_at')) {
+        await query.run('ALTER TABLE tickets ADD COLUMN pending_started_at TEXT');
+      }
+      if (!names.has('paused_minutes')) {
+        await query.run('ALTER TABLE tickets ADD COLUMN paused_minutes INTEGER DEFAULT 0');
+      }
+      if (!names.has('asset_id')) {
+        await query.run('ALTER TABLE tickets ADD COLUMN asset_id INTEGER');
+      }
+      if (!names.has('asset_name')) {
+        await query.run('ALTER TABLE tickets ADD COLUMN asset_name TEXT');
       }
     }
   } catch (err) {

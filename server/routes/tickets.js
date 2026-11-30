@@ -74,11 +74,13 @@ router.get('/', async (req, res) => {
     } else if (summary === '1') {
       selectCols = `
         t.id, t.ticket_no, t.room_id, t.room_name, t.category_id, t.category_name,
+        t.asset_id, t.asset_name,
         t.reporter_name, t.reporter_phone, t.reporter_email, t.reporter_role,
         t.title, t.description, t.priority, t.channel, t.status,
         t.assigned_to, t.assigned_to_name, t.assigned_at,
         t.target_response_time, t.actual_response_time, t.target_resolve_time, t.actual_resolve_time,
-        t.sla_status, t.pending_reason, t.resolution_notes, t.improvement_suggestion,
+        t.sla_status, t.pending_reason, t.pending_started_at, t.paused_minutes,
+        t.resolution_notes, t.improvement_suggestion,
         t.wa_sent_at, t.satisfaction_rating, t.satisfaction_feedback,
         t.created_at, t.updated_at, t.resolved_at, t.closed_at,
         u.name as tech_name, u.phone as tech_phone,
@@ -208,7 +210,7 @@ router.get('/:identifier', async (req, res) => {
 router.post('/', upload.single('photo'), async (req, res) => {
   try {
     const {
-      room_id, category_id,
+      room_id, category_id, asset_id,
       reporter_name, reporter_phone, reporter_email, reporter_role,
       title, description, priority = 'medium', channel = 'web_qr'
     } = req.body;
@@ -238,19 +240,25 @@ router.post('/', upload.single('photo'), async (req, res) => {
     const ticket_no = await generateTicketNumber();
     const photo_url = req.file ? `/uploads/${req.file.filename}` : null;
 
+    let asset_name = null;
+    if (asset_id) {
+      const asset = await query.get('SELECT name FROM assets WHERE id = ?', [asset_id]).catch(() => null);
+      if (asset) asset_name = asset.name;
+    }
+
     // Calculate SLA target
     const now = new Date();
     const targetResolveTime = new Date(now.getTime() + (sla_resolve_hours * 3600 * 1000)).toISOString();
 
     const result = await query.run(`
       INSERT INTO tickets (
-        ticket_no, room_id, room_name, category_id, category_name,
+        ticket_no, room_id, room_name, category_id, category_name, asset_id, asset_name,
         reporter_name, reporter_phone, reporter_email, reporter_role,
         title, description, photo_url, priority, channel, status,
         target_resolve_time
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
     `, [
-      ticket_no, room_id, room_name, category_id || null, category_name,
+      ticket_no, room_id, room_name, category_id || null, category_name, asset_id || null, asset_name,
       reporter_name, reporter_phone, reporter_email || null, reporter_role || 'Staff Ruangan',
       finalTitle, finalDescription, photo_url, priority, channel, targetResolveTime
     ]);
@@ -417,6 +425,23 @@ router.patch('/:id/status', upload.single('proof_photo'), async (req, res) => {
       params.push(pending_reason);
     }
 
+    // SLA Pause handling when entering/exiting 'pending'
+    if (status === 'pending' && currentTicket.status !== 'pending') {
+      sql += ', pending_started_at = ?';
+      params.push(now);
+    } else if (status !== 'pending' && currentTicket.status === 'pending' && currentTicket.pending_started_at) {
+      const pauseMs = Math.max(0, Date.now() - new Date(currentTicket.pending_started_at).getTime());
+      const pausedDelta = Math.round(pauseMs / 60000);
+      const nextPausedTotal = (Number(currentTicket.paused_minutes) || 0) + pausedDelta;
+      sql += ', pending_started_at = NULL, paused_minutes = ?';
+      params.push(nextPausedTotal);
+      if (currentTicket.target_resolve_time && pauseMs > 0) {
+        const shiftedResolve = new Date(new Date(currentTicket.target_resolve_time).getTime() + pauseMs).toISOString();
+        sql += ', target_resolve_time = ?';
+        params.push(shiftedResolve);
+      }
+    }
+
     if ((status === 'assigned' || status === 'in_progress') && !currentTicket.actual_response_time) {
       sql += ', actual_response_time = ?';
       params.push(now);
@@ -490,6 +515,66 @@ router.post('/:id/rate', async (req, res) => {
   } catch (err) {
     console.error('Rating error:', err);
     res.status(500).json({ error: 'Gagal menyimpan penilaian' });
+  }
+});
+
+// PUT edit ticket metadata (Coordinator correction)
+router.put('/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { room_id, category_id, asset_id, priority, title, description, user_name = 'Koordinator IT' } = req.body || {};
+    const current = await query.get('SELECT * FROM tickets WHERE id = ?', [id]);
+    if (!current) return res.status(404).json({ error: 'Tiket tidak ditemukan' });
+
+    let room_name = current.room_name;
+    if (room_id) {
+      const room = await query.get('SELECT name FROM rooms WHERE id = ?', [room_id]);
+      if (room) room_name = room.name;
+    }
+    let category_name = current.category_name;
+    if (category_id) {
+      const cat = await query.get('SELECT name FROM categories WHERE id = ?', [category_id]);
+      if (cat) category_name = cat.name;
+    }
+    let asset_name = current.asset_name;
+    if (asset_id !== undefined) {
+      if (asset_id) {
+        const asset = await query.get('SELECT name FROM assets WHERE id = ?', [asset_id]);
+        asset_name = asset ? asset.name : null;
+      } else {
+        asset_name = null;
+      }
+    }
+
+    const nextPriority = ['critical', 'high', 'medium', 'low'].includes(String(priority || '').toLowerCase())
+      ? String(priority).toLowerCase()
+      : current.priority;
+
+    await query.run(`
+      UPDATE tickets SET
+        room_id = ?, room_name = ?, category_id = ?, category_name = ?,
+        asset_id = ?, asset_name = ?, priority = ?, title = ?, description = ?,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `, [
+      room_id || current.room_id, room_name,
+      category_id || current.category_id, category_name,
+      asset_id !== undefined ? (asset_id || null) : current.asset_id, asset_name,
+      nextPriority,
+      (title && title.trim()) || current.title,
+      (description && description.trim()) || current.description,
+      id
+    ]);
+
+    await query.run(`
+      INSERT INTO ticket_logs (ticket_id, user_name, action, notes)
+      VALUES (?, ?, 'KOREKSI DATA TIKET', 'Koordinator memperbarui detail/lokasi/prioritas tiket.')
+    `, [id, user_name]);
+
+    const updated = await query.get('SELECT * FROM tickets WHERE id = ?', [id]);
+    res.json({ message: 'Data tiket diperbarui', ticket: updated });
+  } catch (err) {
+    res.status(500).json({ error: 'Gagal memperbarui data tiket: ' + err.message });
   }
 });
 

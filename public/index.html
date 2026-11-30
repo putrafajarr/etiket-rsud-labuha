@@ -25,7 +25,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <!-- bcryptjs -->
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
-  <link rel="stylesheet" href="/css/custom.css?v=4.14">
+  <link rel="stylesheet" href="/css/custom.css?v=4.15">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
 
@@ -73,7 +73,12 @@
           <span class="hidden md:inline">Tes Notif</span>
         </button>
 
-        <!-- Quick Access to Room QR & Quick Lapor -->
+        <!-- Quick Access to Scan QR, Room QR & Quick Lapor -->
+        <button type="button" onclick="openQrScannerModal()" title="Scan Barcode QR Ruangan / Aset" class="flex items-center space-x-1 px-2.5 sm:px-3 py-2 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-xl text-xs font-bold transition active:scale-95">
+          <i data-lucide="scan-line" class="w-4 h-4 text-teal-600"></i>
+          <span class="hidden sm:inline">Scan QR</span>
+        </button>
+
         <a href="/qrcodes.html" target="_blank" class="hidden md:flex items-center space-x-1 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition">
           <i data-lucide="qr-code" class="w-4 h-4 text-slate-600"></i>
           <span>Stiker QR</span>
@@ -108,14 +113,14 @@
   </header>
 
   <!-- In-App Game-Style Update Banner (muncul otomatis jika ada versi terbaru) -->
-  <!-- Mandatory APK Update Banner (Android -> v1.6) -->
+  <!-- Mandatory APK Update Banner (Android -> v1.7) -->
   <div id="apkForceUpdateBanner" class="hidden bg-gradient-to-r from-rose-700 via-red-600 to-amber-600 text-white px-3 sm:px-6 py-2.5 shadow-md z-30 border-b border-rose-800/40">
     <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
       <div class="flex items-center space-x-2 min-w-0 flex-1">
         <span class="text-base animate-pulse">📲</span>
         <div class="min-w-0">
-          <span id="apkForceBannerText" class="font-bold">Pembaruan Wajib APK v1.6 Tersedia!</span>
-          <span id="apkForceBannerNotes" class="text-rose-100 block sm:inline sm:ml-1.5 text-[11px] truncate">Wajib update agar foto bukti + keterangan otomatis menempel saat kirim WhatsApp.</span>
+          <span id="apkForceBannerText" class="font-bold">Pembaruan Wajib APK v1.7 Tersedia!</span>
+          <span id="apkForceBannerNotes" class="text-rose-100 block sm:inline sm:ml-1.5 text-[11px] truncate">Wajib update untuk kamera Scanner QR dalam aplikasi &amp; optimasi baterai alarm.</span>
         </div>
       </div>
       <div class="flex items-center gap-2 flex-shrink-0">
@@ -185,12 +190,22 @@
         <span>Portal Teknisi Lapangan</span>
       </button>
 
-      <button onclick="switchTab('rooms'); toggleMobileMenu();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
+      <button onclick="switchTab('assets'); toggleMobileMenu();" id="mob-nav-assets" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
+        <i data-lucide="cpu" class="w-4 h-4 text-teal-600"></i>
+        <span>Inventaris Aset IT</span>
+      </button>
+
+      <button onclick="switchTab('rooms'); toggleMobileMenu();" id="mob-nav-rooms" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
         <i data-lucide="door-open" class="w-4 h-4 text-sky-600"></i>
         <span>Master Ruangan / Unit</span>
       </button>
 
-      <button onclick="switchTab('users'); toggleMobileMenu();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
+      <button onclick="switchTab('categories'); toggleMobileMenu();" id="mob-nav-categories" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
+        <i data-lucide="tags" class="w-4 h-4 text-violet-600"></i>
+        <span>Kategori &amp; Target SLA</span>
+      </button>
+
+      <button onclick="switchTab('users'); toggleMobileMenu();" id="mob-nav-users" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
         <i data-lucide="users" class="w-4 h-4 text-indigo-600"></i>
         <span>Kelola Akun IT & Staf</span>
       </button>
@@ -200,9 +215,9 @@
         <span>Laporan & Analitik SLA</span>
       </button>
 
-      <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mt-4 mb-1.5">Pengaturan & Alat</p>
+      <p class="coord-only-nav text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mt-4 mb-1.5">Pengaturan & Alat</p>
 
-      <button onclick="switchTab('gateway'); toggleMobileMenu();" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
+      <button onclick="switchTab('gateway'); toggleMobileMenu();" id="mob-nav-gateway" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition text-left">
         <i data-lucide="settings" class="w-4 h-4 text-slate-600"></i>
         <span>Pengaturan Server & Gateway</span>
       </button>
@@ -265,19 +280,29 @@
           <span>Laporan & Kepatuhan SLA</span>
         </button>
 
-        <button onclick="switchTab('rooms')" id="nav-rooms" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
+        <button onclick="switchTab('assets')" id="nav-assets" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
+          <i data-lucide="cpu" class="w-4 h-4 text-teal-600"></i>
+          <span>Inventaris Aset IT</span>
+        </button>
+
+        <button onclick="switchTab('rooms')" id="nav-rooms" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
           <i data-lucide="building-2" class="w-4 h-4"></i>
           <span>Master Ruangan & QR Code</span>
         </button>
 
-        <button onclick="switchTab('users')" id="nav-users" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
+        <button onclick="switchTab('categories')" id="nav-categories" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
+          <i data-lucide="tags" class="w-4 h-4 text-violet-600"></i>
+          <span>Kategori &amp; Target SLA</span>
+        </button>
+
+        <button onclick="switchTab('users')" id="nav-users" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
           <i data-lucide="users" class="w-4 h-4"></i>
           <span>Kelola Akun IT & Staf</span>
         </button>
 
-        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mt-6 mb-2">Konfigurasi Gateway</p>
+        <p class="coord-only-nav text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mt-6 mb-2">Konfigurasi Gateway</p>
 
-        <button onclick="switchTab('gateway')" id="nav-gateway" class="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
+        <button onclick="switchTab('gateway')" id="nav-gateway" class="coord-only-nav w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-xs text-slate-600 hover:bg-slate-100 transition text-left">
           <i data-lucide="send" class="w-4 h-4 text-emerald-600"></i>
           <span>Integrasi WA, TG & Email</span>
         </button>
@@ -311,6 +336,15 @@
       
       <!-- TAB 1: TICKETS DASHBOARD (KANBAN & LIST) -->
       <section id="view-tickets" class="space-y-4 sm:space-y-6 w-full min-w-0">
+        <!-- Smart SLA Overdue / Near-Deadline Alert Strip -->
+        <div id="slaAlertBanner" class="hidden bg-gradient-to-r from-rose-50 via-amber-50 to-white border border-rose-200 rounded-2xl p-3 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+          <div class="flex items-center space-x-2 text-rose-900">
+            <span class="text-base">⏱️</span>
+            <span id="slaAlertText" class="font-bold">Memantau batas SLA tiket aktif...</span>
+          </div>
+          <button type="button" onclick="filterTicketsByOverdueSla()" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-[11px] transition shadow-sm">Lihat Tiket Lewat SLA</button>
+        </div>
+
         <!-- KPI Summary Cards -->
         <div class="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3.5 w-full min-w-0">
           <div class="bg-white p-2.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center space-x-2 sm:space-x-3.5 min-w-0">
@@ -749,6 +783,48 @@
         </div>
       </section>
 
+      <!-- TAB 4B: INVENTARIS ASET & PERANGKAT IT -->
+      <section id="view-assets" class="hidden space-y-6">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">Inventaris Perangkat &amp; Aset IT RSUD</h2>
+            <p class="text-xs text-slate-500">Catat PC, printer, UPS, router, dan cetak stiker QR perangkat per ruangan</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <select id="assetFilterRoom" onchange="renderAssetsGrid()" class="px-3 py-2 border border-slate-200 bg-slate-50 rounded-xl text-xs font-semibold text-slate-700 outline-none">
+              <option value="">Semua Ruangan</option>
+            </select>
+            <input type="text" id="assetSearchInput" oninput="renderAssetsGrid()" placeholder="Cari kode / nama aset..." class="px-3 py-2 border border-slate-200 bg-slate-50 rounded-xl text-xs font-medium outline-none w-full sm:w-48">
+            <button type="button" onclick="openAssetModal()" class="coord-only-btn px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center space-x-1.5 whitespace-nowrap">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Tambah Aset</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="assetsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Assets injected dynamically -->
+        </div>
+      </section>
+
+      <!-- TAB 4C: KATEGORI KENDALA & TARGET SLA (KOORDINATOR ONLY) -->
+      <section id="view-categories" class="hidden space-y-6">
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-slate-800 text-sm sm:text-base">Master Kategori Kendala &amp; Target SLA</h2>
+            <p class="text-xs text-slate-500">Atur target waktu penyelesaian (SLA) dan prioritas default setiap kategori gangguan IT</p>
+          </div>
+          <button type="button" onclick="openCategoryModal()" class="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center space-x-1.5">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Tambah Kategori &amp; SLA</span>
+          </button>
+        </div>
+
+        <div id="categoriesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Categories injected dynamically -->
+        </div>
+      </section>
+
       <!-- TAB 5: KELOLA AKUN IT & PENGGUNA -->
       <section id="view-users" class="hidden space-y-6">
         <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -894,9 +970,14 @@
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 <span>Cek Update Aplikasi</span>
               </button>
+              <button type="button" id="btnBatteryWhitelist" onclick="requestBatteryOptimizationWhitelist()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition shadow-sm flex items-center space-x-1.5">
+                <i data-lucide="battery-charging" class="w-3.5 h-3.5"></i>
+                <span>Mode Baterai Tanpa Batas</span>
+              </button>
+              <span id="batteryOptBadge" class="hidden px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">Status Baterai</span>
             </div>
             <p class="text-[10px] text-amber-900/80">
-              💡 <b>Tips HP Xiaomi / Oppo / Vivo / Samsung:</b> Jika notifikasi belum muncul di atas layar, klik <b>Buka Izin Notif HP</b> di atas lalu aktifkan <i>Notifikasi Mengambang (Floating/Heads-up)</i> &amp; <i>Tampilkan di Layar Kunci</i>.
+              💡 <b>Tips HP Xiaomi / Oppo / Vivo / Samsung:</b> Klik <b>Mode Baterai Tanpa Batas</b> &amp; <b>Buka Izin Notif HP</b> lalu aktifkan <i>Notifikasi Mengambang (Floating/Heads-up)</i> &amp; <i>Tampilkan di Layar Kunci</i> agar layanan alarm latar belakang tidak dimatikan sistem. (Push FCM awan memerlukan file <code>google-services.json</code> Firebase milik RSUD bila ingin aktif saat aplikasi tertutup paksa).
             </p>
           </div>
 
@@ -933,6 +1014,11 @@
                 <button type="button" onclick="exportExcel()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition shadow-sm flex items-center space-x-1.5">
                   <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
                   <span>Export Laporan Excel (.XLSX)</span>
+                </button>
+                <input type="file" id="restoreBackupFileInput" accept=".json,application/json" onchange="handleRestoreBackupFile(event)" class="hidden">
+                <button type="button" onclick="document.getElementById('restoreBackupFileInput')?.click()" class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs transition shadow-sm flex items-center space-x-1.5">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  <span>Pulihkan Backup (.JSON)</span>
                 </button>
               </div>
               <label class="inline-flex items-center space-x-2 text-xs text-indigo-950 font-semibold cursor-pointer">
@@ -1059,8 +1145,13 @@
                 <label class="block font-bold text-slate-700 mb-1">SMTP Username / Email</label>
                 <input type="email" id="cfg_smtp_user" placeholder="it.rsudlabuha@gmail.com" class="w-full p-2.5 border rounded-xl text-xs font-mono">
               </div>
-              <div class="md:col-span-2">
-                <label class="block font-bold text-slate-700 mb-1">SMTP Password / App Password</label>
+              <div class="md:col-span-3">
+                <label class="block font-bold text-slate-700 mb-1">Email HTTP Webhook URL / Resend Relay (Cloudflare Worker)</label>
+                <input type="url" id="cfg_email_webhook_url" placeholder="https://api.resend.com/emails atau webhook URL SMTP relay" class="w-full p-2.5 border rounded-xl text-xs font-mono">
+                <span class="text-[10px] text-slate-500 mt-1 block">*Untuk kirim email otomatis dari Cloudflare, isi Webhook URL atau gunakan <code>RESEND_API_KEY</code> (diawali <code>re_</code>) pada SMTP Password / Cloudflare Worker Secrets.</span>
+              </div>
+              <div class="md:col-span-3">
+                <label class="block font-bold text-slate-700 mb-1">SMTP Password / App Password / Resend API Key</label>
                 <input type="password" id="cfg_smtp_pass" placeholder="••••••••••••••••" class="w-full p-2.5 border rounded-xl text-xs font-mono">
               </div>
             </div>
@@ -1153,9 +1244,20 @@
           <div><span class="text-slate-400">Kategori:</span> <strong id="modalCategory" class="block text-slate-800 text-sm"></strong></div>
           <div><span class="text-slate-400">Pelapor:</span> <span id="modalReporter" class="block font-bold text-slate-700"></span></div>
           <div><span class="text-slate-400">Kontak WhatsApp:</span> <span id="modalPhone" class="block font-mono font-bold text-slate-700"></span></div>
+          <div id="modalAssetRow" class="hidden sm:col-span-2">
+            <span class="text-slate-400">Perangkat / Aset IT:</span>
+            <span id="modalAssetBadge" class="inline-flex items-center ml-1 px-2.5 py-0.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 font-bold text-[11px]"></span>
+          </div>
           <div class="sm:col-span-2 pt-1.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-1.5">
-            <span class="text-slate-400">Waktu Masuk Laporan:</span>
-            <span id="modalCreatedAt" class="ticket-date-chip">🕒 -</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-slate-400">Masuk:</span>
+              <span id="modalCreatedAt" class="ticket-date-chip">🕒 -</span>
+              <span id="modalSlaBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">SLA -</span>
+            </div>
+            <div id="modalCoordControls" class="hidden flex items-center gap-1.5">
+              <button type="button" onclick="openEditTicketModal()" class="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 font-bold text-[11px] transition">✏️ Edit Tiket</button>
+              <button type="button" onclick="confirmDeleteCurrentTicket()" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-[11px] transition">🗑 Hapus</button>
+            </div>
           </div>
         </div>
 
@@ -1600,6 +1702,201 @@
     </div>
   </div>
 
+  <!-- MODAL TAMBAH / EDIT ASET IT -->
+  <div id="assetModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="p-4 sm:p-5 bg-gradient-to-r from-teal-600 to-emerald-600 text-white flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="cpu" class="w-5 h-5"></i>
+          <h3 id="assetModalTitle" class="text-base font-bold">Tambah Aset / Perangkat IT</h3>
+        </div>
+        <button type="button" onclick="closeAssetModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold">✕</button>
+      </div>
+      <form id="assetForm" class="p-4 sm:p-6 space-y-3.5 text-xs">
+        <input type="hidden" id="assetFormId">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Kode Inventaris *</label>
+            <input type="text" id="assetFormCode" required placeholder="IT-PC-IGD-01" class="w-full p-2.5 border rounded-xl font-mono uppercase">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Jenis Perangkat</label>
+            <select id="assetFormType" class="w-full p-2.5 border rounded-xl bg-white font-semibold">
+              <option value="PC / Laptop">PC / Laptop</option>
+              <option value="Printer / Scanner">Printer / Scanner</option>
+              <option value="Jaringan / Router / Switch">Jaringan / Router / Switch</option>
+              <option value="UPS / Listrik">UPS / Listrik</option>
+              <option value="Perangkat SIMRS / Lainnya">Perangkat SIMRS / Lainnya</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Nama Perangkat / Aset *</label>
+          <input type="text" id="assetFormName" required placeholder="Contoh: PC Pendaftaran Rawat Jalan 1" class="w-full p-2.5 border rounded-xl font-semibold">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Merk / Tipe</label>
+            <input type="text" id="assetFormBrand" placeholder="Lenovo / Epson L3210" class="w-full p-2.5 border rounded-xl">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Nomor Seri (S/N)</label>
+            <input type="text" id="assetFormSerial" placeholder="SN-XXXX" class="w-full p-2.5 border rounded-xl font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Lokasi Ruangan / Unit</label>
+            <select id="assetFormRoom" class="w-full p-2.5 border rounded-xl bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Kondisi Perangkat</label>
+            <select id="assetFormCondition" class="w-full p-2.5 border rounded-xl bg-white font-semibold">
+              <option value="baik">Baik / Aktif</option>
+              <option value="perlu_servis">Perlu Servis</option>
+              <option value="rusak">Rusak / Afkir</option>
+            </select>
+          </div>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeAssetModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold">Batal</button>
+          <button type="submit" id="btnSaveAsset" class="px-5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold shadow">Simpan Aset</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL TAMBAH / EDIT KATEGORI & TARGET SLA -->
+  <div id="categoryModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="p-4 sm:p-5 bg-gradient-to-r from-violet-600 to-indigo-600 text-white flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="tags" class="w-5 h-5"></i>
+          <h3 id="categoryModalTitle" class="text-base font-bold">Tambah Kategori &amp; Target SLA</h3>
+        </div>
+        <button type="button" onclick="closeCategoryModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold">✕</button>
+      </div>
+      <form id="categoryForm" class="p-4 sm:p-6 space-y-3.5 text-xs">
+        <input type="hidden" id="catFormId">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block font-bold text-slate-700 mb-1">Nama Kategori Kendala *</label>
+            <input type="text" id="catFormName" required placeholder="Contoh: SIMRS / E-RM" class="w-full p-2.5 border rounded-xl font-semibold">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Kode *</label>
+            <input type="text" id="catFormCode" required placeholder="SIMRS" class="w-full p-2.5 border rounded-xl font-mono uppercase">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Target Respon (Menit)</label>
+            <input type="number" id="catFormSlaResp" min="5" value="30" required class="w-full p-2.5 border rounded-xl font-mono">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Target Selesai (Jam)</label>
+            <input type="number" id="catFormSlaHours" min="1" value="4" required class="w-full p-2.5 border rounded-xl font-mono">
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Prioritas Default</label>
+          <select id="catFormPriority" class="w-full p-2.5 border rounded-xl bg-white font-semibold">
+            <option value="low">Low (Ringan)</option>
+            <option value="medium">Medium (Sedang)</option>
+            <option value="high">High (Tinggi)</option>
+            <option value="critical">Critical (Darurat IGD/OK)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Keterangan (Opsional)</label>
+          <input type="text" id="catFormDesc" placeholder="Deskripsi singkat kategori..." class="w-full p-2.5 border rounded-xl">
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeCategoryModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold">Batal</button>
+          <button type="submit" id="btnSaveCategory" class="px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl font-bold shadow">Simpan Kategori</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL EDIT METADATA TIKET (KOORDINATOR ONLY) -->
+  <div id="editTicketModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="p-4 sm:p-5 bg-gradient-to-r from-sky-700 to-slate-800 text-white flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="edit-3" class="w-5 h-5"></i>
+          <h3 class="text-base font-bold">Koreksi Data Tiket (Koordinator)</h3>
+        </div>
+        <button type="button" onclick="closeEditTicketModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center font-bold">✕</button>
+      </div>
+      <form id="editTicketForm" class="p-4 sm:p-6 space-y-3 text-xs">
+        <input type="hidden" id="editTicketId">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Ruangan / Unit</label>
+            <select id="editTicketRoom" class="w-full p-2.5 border rounded-xl bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Kategori Kendala</label>
+            <select id="editTicketCategory" class="w-full p-2.5 border rounded-xl bg-white font-semibold"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Perangkat / Aset IT</label>
+            <select id="editTicketAsset" class="w-full p-2.5 border rounded-xl bg-white font-semibold"></select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Prioritas</label>
+            <select id="editTicketPriority" class="w-full p-2.5 border rounded-xl bg-white font-semibold">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Judul Keluhan *</label>
+          <input type="text" id="editTicketTitle" required class="w-full p-2.5 border rounded-xl font-semibold">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Deskripsi Lengkap</label>
+          <textarea id="editTicketDesc" rows="3" class="w-full p-2.5 border rounded-xl"></textarea>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeEditTicketModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold">Batal</button>
+          <button type="submit" id="btnSaveEditTicket" class="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold shadow">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL IN-APP QR CODE SCANNER -->
+  <div id="qrScannerModal" class="hidden fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-3">
+    <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="p-4 bg-gradient-to-r from-teal-600 to-sky-600 text-white flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="scan-line" class="w-5 h-5"></i>
+          <h3 class="text-sm sm:text-base font-bold">Scan QR Ruangan / Aset IT</h3>
+        </div>
+        <button type="button" onclick="closeQrScannerModal()" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center font-bold">✕</button>
+      </div>
+      <div class="p-4 space-y-3 text-center">
+        <div class="relative bg-slate-950 rounded-2xl overflow-hidden aspect-square max-h-72 mx-auto flex items-center justify-center border border-slate-800">
+          <video id="qrScannerVideo" playsinline autoplay muted class="w-full h-full object-cover"></video>
+          <canvas id="qrScannerCanvas" class="hidden"></canvas>
+          <div class="absolute inset-6 border-2 border-teal-400/80 rounded-2xl pointer-events-none"></div>
+        </div>
+        <p id="qrScannerStatus" class="text-xs font-bold text-slate-700">Arahkan kamera ke stiker QR ruangan atau perangkat IT...</p>
+        <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <a href="/lapor.html" target="_blank" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">Buka Form Lapor Manual</a>
+          <button type="button" onclick="closeQrScannerModal()" class="px-4 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold">Tutup Kamera</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- LOGIN OVERLAY / MODAL FOR IT & TECHNICIANS -->
   <div id="loginOverlay" class="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
     <div class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100 my-auto animate-fadeIn">
@@ -1665,19 +1962,20 @@
         <div class="mt-4 pt-3 border-t border-slate-100 text-center">
           <a href="/downloads/ETIKET-RSUD-LABUHA.apk" download class="inline-flex items-center space-x-2 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold transition shadow-sm active:scale-95">
             <span>📲</span>
-            <span>Download APK Android Resmi (v1.6)</span>
+            <span>Download APK Android Resmi (v1.7)</span>
           </a>
-          <p class="text-[10px] text-slate-400 mt-1">Notifikasi pop-up &amp; suara alarm tiket langsung di HP</p>
+          <p class="text-[10px] text-slate-400 mt-1">Notifikasi pop-up, scanner QR dalam aplikasi &amp; suara alarm tiket langsung di HP</p>
         </div>
       </form>
     </div>
   </div>
 
-  <script src="/js/qrcode.min.js?v=4.14"></script>
-  <script src="/js/bcrypt.min.js?v=4.14"></script>
-  <script src="/js/supabase-client.js?v=4.14"></script>
-  <script src="/js/sound.js?v=4.14"></script>
-  <script src="/js/app.js?v=4.14"></script>
+  <script src="/js/qrcode.min.js?v=4.15"></script>
+  <script src="/js/jsqr.min.js?v=4.15"></script>
+  <script src="/js/bcrypt.min.js?v=4.15"></script>
+  <script src="/js/supabase-client.js?v=4.15"></script>
+  <script src="/js/sound.js?v=4.15"></script>
+  <script src="/js/app.js?v=4.15"></script>
 </body>
 </html>
 

@@ -1,5 +1,6 @@
 let roomsData = [];
 let categoriesData = [];
+let roomAssetsData = [];
 let deferredPrompt = null;
 
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -30,9 +31,15 @@ function installApp() {
 
 document.addEventListener('DOMContentLoaded', async () => {
   await Promise.all([loadRooms(), loadCategories()]);
-  checkUrlParams();
+  await checkUrlParams();
   loadSavedIdentity();
   setupForm();
+  const roomSelect = document.getElementById('room_id');
+  if (roomSelect) {
+    roomSelect.addEventListener('change', () => {
+      loadRoomAssets(roomSelect.value);
+    });
+  }
   if (window.lucide) window.lucide.createIcons();
 });
 
@@ -100,10 +107,37 @@ async function loadRooms() {
   }
 }
 
-function checkUrlParams() {
+async function loadRoomAssets(roomId, preselectAssetId = null) {
+  const select = document.getElementById('asset_id');
+  if (!select) return;
+  select.innerHTML = '<option value="">-- Tidak Spesifik / Lainnya (Opsional) --</option>';
+  if (!roomId) {
+    roomAssetsData = [];
+    return;
+  }
+  try {
+    const res = await fetch(`/api/assets?roomId=${encodeURIComponent(roomId)}`);
+    if (!res.ok) return;
+    roomAssetsData = await res.json();
+    (roomAssetsData || []).forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a.id;
+      opt.textContent = `${a.name} (${a.asset_code})${a.brand_model ? ' - ' + a.brand_model : ''}`;
+      select.appendChild(opt);
+    });
+    if (preselectAssetId) {
+      select.value = String(preselectAssetId);
+    }
+  } catch (err) {
+    console.warn('Failed loading room assets:', err);
+  }
+}
+
+async function checkUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const roomCode = params.get('room');
   const roomId = params.get('id');
+  const assetId = params.get('asset');
 
   if (roomId || roomCode) {
     let matched = null;
@@ -127,7 +161,21 @@ function checkUrlParams() {
 
       const selectContainer = document.getElementById('roomSelectContainer');
       if (selectContainer) selectContainer.classList.add('hidden');
+
+      await loadRoomAssets(matched.id, assetId);
     }
+  } else if (assetId) {
+    try {
+      const res = await fetch('/api/assets');
+      if (res.ok) {
+        const list = await res.json();
+        const found = (list || []).find(a => String(a.id) === String(assetId));
+        if (found && found.room_id) {
+          document.getElementById('room_id').value = found.room_id;
+          await loadRoomAssets(found.room_id, found.id);
+        }
+      }
+    } catch (e) {}
   }
 }
 
@@ -232,6 +280,8 @@ function setupForm() {
     formData.set('description', descVal);
     formData.set('reporter_name', nameVal);
     formData.set('reporter_phone', phone);
+    const assetVal = (document.getElementById('asset_id')?.value || '').trim();
+    if (assetVal) formData.set('asset_id', assetVal);
     if (emailVal) formData.set('reporter_email', emailVal);
 
     btn.disabled = true;

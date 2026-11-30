@@ -131,6 +131,25 @@
           </div>
         </div>
 
+        <!-- Perangkat / Aset IT (Opsional, terisi otomatis jika scan QR Aset atau pilih Unit) -->
+        <div id="assetSelectContainer" class="hidden">
+          <label for="asset_id" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+            Perangkat / Aset Terkendala <span class="text-slate-400 font-normal lowercase">(opsional)</span>
+          </label>
+          <div class="relative bg-slate-50 border border-slate-200 rounded-xl focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20 focus-within:bg-white transition-all">
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <i data-lucide="cpu" class="w-4 h-4"></i>
+            </div>
+            <select id="asset_id" name="asset_id"
+              class="w-full pl-10 pr-10 py-3.5 bg-transparent text-sm font-semibold text-slate-800 outline-none appearance-none cursor-pointer">
+              <option value="">-- Pilih Perangkat / Umum Ruangan --</option>
+            </select>
+            <div class="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-slate-400">
+              <i data-lucide="chevron-down" class="w-4 h-4"></i>
+            </div>
+          </div>
+        </div>
+
         <!-- Tingkat Urgensi / Prioritas -->
         <div>
           <label
@@ -296,8 +315,8 @@
     </div>
   </main>
 
-  <script src="/js/supabase-client.js?v=4.14"></script>
-  <script src="/js/lapor.js?v=4.14"></script>
+  <script src="/js/supabase-client.js?v=4.15"></script>
+  <script src="/js/lapor.js?v=4.15"></script>
   <script>
     lucide.createIcons();
     // Register Service Worker for PWA

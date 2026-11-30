@@ -1,12 +1,12 @@
 {
-  "version": "4.14",
-  "releasedAt": "2026-11-27T14:40:00+09:00",
-  "notes": "Perbaikan halaman scan barcode QR (/lapor.html) agar tidak gagal muat (ERR_FAILED) saat Service Worker aktif di browser HP.",
-  "minApkVersion": "1.6",
-  "apkVersion": "1.6",
-  "apkVersionCode": 7,
+  "version": "4.15",
+  "releasedAt": "2026-11-30T11:00:00+09:00",
+  "notes": "Keamanan RLS & Sesi Login, Foto ke Supabase Storage, Kategori & Target SLA + Jeda Pending, Inventaris Aset IT, Scan QR Dalam Aplikasi, Restore Backup, serta Edit/Hapus Tiket Koordinator.",
+  "minApkVersion": "1.7",
+  "apkVersion": "1.7",
+  "apkVersionCode": 8,
   "forceApkUpdate": true,
   "apkUrl": "https://raw.githubusercontent.com/putrafajarr/etiket-rsud-labuha/main/public/downloads/ETIKET-RSUD-LABUHA.apk",
   "apkFallbackUrl": "https://etiket-rsud-labuha.etiket-itrsudlabuha.workers.dev/downloads/ETIKET-RSUD-LABUHA.apk",
-  "apkNotes": "APK v1.6 memperbaiki izin baca foto (ClipData/FileProvider) agar gambar bukti + keterangan otomatis menempel ke WhatsApp saat klik Selesai."
+  "apkNotes": "APK v1.7 mendukung izin kamera WebView untuk Scanner QR dalam aplikasi serta pintasan bebas hemat baterai (Xiaomi/Oppo/Vivo) agar alarm tiket tetap andal."
 }

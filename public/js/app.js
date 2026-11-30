@@ -1,12 +1,15 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.14';
+const APP_WEB_VERSION = '4.15';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
 let socket = null;
 let allTickets = [];
 let allRooms = [];
+let allCategories = [];
+let allAssets = [];
 let allTechnicians = [];
+let filterOnlyOverdueSla = false;
 let currentTab = 'tickets';
 let viewMode = 'kanban';
 let activeUser = {
@@ -112,14 +115,17 @@ async function ensureTicketPhotosForExport(tickets) {
 
 document.addEventListener('DOMContentLoaded', async () => {
   initMobileNativeBridge();
-  await checkAuthSession();
-  await Promise.all([
+  const authed = await checkAuthSession();
+  const bootTasks = [
     loadRoomsMaster(),
-    loadTechnicians(),
+    loadCategoriesMaster(),
+    loadAssetsMaster(),
     loadTickets(),
     loadStats(),
     loadAppSettings()
-  ]);
+  ];
+  if (authed) bootTasks.unshift(loadTechnicians());
+  await Promise.all(bootTasks);
   initSocket();
   startAutoSync();
   startInAppUpdateWatcher();
@@ -396,7 +402,7 @@ async function checkForWebAppUpdate(manual = false) {
         icon: 'success',
         title: 'Aplikasi Sudah Versi Terbaru',
         text: apkState.isApk
-          ? `Anda sedang menggunakan APK v${apkState.versionName || '1.5'} & Web v${APP_WEB_VERSION} (versi terbaru).`
+          ? `Anda sedang menggunakan APK v${apkState.versionName || '1.7'} & Web v${APP_WEB_VERSION} (versi terbaru).`
           : `Anda sedang menggunakan SIM-ETIKET versi terbaru (v${APP_WEB_VERSION}).`,
         timer: 2400,
         showConfirmButton: false
@@ -488,6 +494,42 @@ async function refreshMobileNotifBadge() {
     badge.textContent = '⚠ Belum Diizinkan';
     badge.className = 'px-2.5 py-1 bg-slate-200 text-slate-700 text-[10px] font-bold rounded-full shrink-0';
   }
+  refreshBatteryOptimizationBadge();
+}
+
+async function refreshBatteryOptimizationBadge() {
+  const badge = document.getElementById('batteryOptBadge');
+  if (!badge) return;
+  try {
+    const plugin = window.Capacitor?.Plugins?.EtiketNative;
+    if (plugin && typeof plugin.isBatteryOptimizationIgnored === 'function') {
+      const st = await plugin.isBatteryOptimizationIgnored();
+      badge.classList.remove('hidden');
+      if (st && st.ignored) {
+        badge.textContent = '✓ Baterai Tanpa Batas';
+        badge.className = 'px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
+      } else {
+        badge.textContent = '⚠ Masih Dibatasi OS';
+        badge.className = 'px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200';
+      }
+      return;
+    }
+  } catch (e) { }
+  badge.classList.add('hidden');
+}
+
+async function requestBatteryOptimizationWhitelist() {
+  const plugin = window.Capacitor?.Plugins?.EtiketNative;
+  if (!plugin || typeof plugin.requestIgnoreBatteryOptimization !== 'function') {
+    Swal.fire('Info APK Android', 'Fitur Mode Baterai Tanpa Batas tersedia pada aplikasi Android APK v1.7.', 'info');
+    return;
+  }
+  try {
+    await plugin.requestIgnoreBatteryOptimization();
+    setTimeout(refreshBatteryOptimizationBadge, 1500);
+  } catch (err) {
+    Swal.fire('Gagal Membuka Pengaturan', err.message || 'Tidak dapat membuka izin baterai', 'warning');
+  }
 }
 
 let deferredPrompt = null;
@@ -517,11 +559,45 @@ function installApp() {
   }
 }
 
-// Authentication System for IT Staff & Technicians
+// Role Helper & Authentication System for IT Staff & Technicians
+function isCoordinatorRole(user = activeUser) {
+  const r = String(user?.role || '').toLowerCase();
+  return r === 'koordinator' || r === 'kepala_it' || r === 'superadmin';
+}
+
+function applyRolePermissions() {
+  const isCoord = isCoordinatorRole(activeUser);
+  document.querySelectorAll('.coord-only-nav, .coord-only-btn').forEach(el => {
+    el.classList.toggle('hidden', !isCoord);
+  });
+  const modalCoord = document.getElementById('modalCoordControls');
+  if (modalCoord) {
+    modalCoord.classList.toggle('hidden', !isCoord);
+  }
+}
+
 async function checkAuthSession() {
   const token = localStorage.getItem('etiket_token');
+  const sessionToken = typeof window.getEtiketSessionToken === 'function'
+    ? window.getEtiketSessionToken()
+    : (localStorage.getItem('etiket_session_token') || '');
   const overlay = document.getElementById('loginOverlay');
+  const host = String(window.location?.hostname || '').toLowerCase();
+  const isLocalBackend = !window.Capacitor && (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+  );
+
   if (!token) {
+    if (overlay) overlay.classList.remove('hidden');
+    return false;
+  }
+
+  // Cloud RLS sessions require a valid PostgreSQL session token in addition to cached metadata
+  if (token.startsWith('sb_') && !sessionToken && !isLocalBackend) {
+    localStorage.removeItem('etiket_token');
+    localStorage.removeItem('etiket_cached_user');
     if (overlay) overlay.classList.remove('hidden');
     return false;
   }
@@ -540,7 +616,7 @@ async function checkAuthSession() {
     }
   }
 
-  // 2. Otherwise verify with backend
+  // 2. Verify with backend (or Supabase session helper)
   try {
     const res = await fetch('/api/auth/me', {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -552,7 +628,7 @@ async function checkAuthSession() {
     return true;
   } catch (e) {
     const cached = localStorage.getItem('etiket_cached_user');
-    if (cached) {
+    if (cached && (sessionToken || isLocalBackend)) {
       try {
         const u = JSON.parse(cached);
         setAuthenticatedUser(u);
@@ -561,6 +637,7 @@ async function checkAuthSession() {
       } catch (err) { }
     }
     localStorage.removeItem('etiket_token');
+    if (typeof window.setEtiketSessionToken === 'function') window.setEtiketSessionToken('');
     if (overlay) overlay.classList.remove('hidden');
     return false;
   }
@@ -590,9 +667,9 @@ function setAuthenticatedUser(user) {
   const techRoleEl = document.getElementById('techRoleBadge');
   if (techDisplay) techDisplay.textContent = user.name || user.username;
   if (techRoleEl) {
-    const isCoord = user.role === 'koordinator' || user.role === 'kepala_it' || user.role === 'superadmin';
-    techRoleEl.textContent = isCoord ? 'Koordinator IT' : 'Teknisi IT';
+    techRoleEl.textContent = isCoordinatorRole(user) ? 'Koordinator IT' : 'Teknisi IT';
   }
+  applyRolePermissions();
   loadTechnicianTickets();
 }
 
@@ -625,10 +702,20 @@ async function handleLogin(e) {
     const authToken = data.token;
 
     localStorage.setItem('etiket_token', authToken);
+    if (typeof window.setEtiketSessionToken === 'function' && !String(authToken || '').startsWith('sb_')) {
+      window.setEtiketSessionToken(authToken);
+    }
     setAuthenticatedUser(authUser);
     document.getElementById('loginOverlay').classList.add('hidden');
 
-    await Promise.all([loadTechnicians(), loadRoomsMaster(), loadTickets(), loadStats()]);
+    await Promise.all([
+      loadTechnicians(),
+      loadRoomsMaster(),
+      loadCategoriesMaster(),
+      loadAssetsMaster(),
+      loadTickets(),
+      loadStats()
+    ]);
 
     Swal.fire({
       icon: 'success',
@@ -658,9 +745,13 @@ function logoutUser() {
     confirmButtonText: 'Ya, Keluar',
     cancelButtonText: 'Batal',
     confirmButtonColor: '#dc2626'
-  }).then(result => {
+  }).then(async result => {
     if (result.isConfirmed) {
+      try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) { }
       localStorage.removeItem('etiket_token');
+      localStorage.removeItem('etiket_cached_user');
+      if (typeof window.setEtiketSessionToken === 'function') window.setEtiketSessionToken('');
+      else localStorage.removeItem('etiket_session_token');
       closeMobileMenu();
       const loginOverlay = document.getElementById('loginOverlay');
       if (loginOverlay) loginOverlay.classList.remove('hidden');
@@ -1266,6 +1357,19 @@ window.handleAppBack = function () {
 
 // Switch view tabs
 function switchTab(tab) {
+  const coordOnlyTabs = ['rooms', 'categories', 'users', 'gateway'];
+  if (coordOnlyTabs.includes(tab) && !isCoordinatorRole(activeUser)) {
+    Swal.fire({
+      toast: true,
+      position: 'top-end',
+      icon: 'warning',
+      title: 'Menu ini hanya dapat diakses Koordinator / Kepala IT',
+      showConfirmButton: false,
+      timer: 2200
+    });
+    tab = 'tickets';
+  }
+
   currentTab = tab;
   closeMobileMenu();
 
@@ -1279,11 +1383,11 @@ function switchTab(tab) {
     }
   }
 
-  const tabs = ['tickets', 'technician', 'reports', 'rooms', 'users', 'gateway', 'logs'];
+  const tabs = ['tickets', 'technician', 'reports', 'assets', 'rooms', 'categories', 'users', 'gateway', 'logs'];
   tabs.forEach(t => {
     const el = document.getElementById(`view-${t}`);
     const navDesktop = document.getElementById(`nav-${t}`);
-    const navMob = document.getElementById(`mob-${t}`);
+    const navMob = document.getElementById(`mob-${t}`) || document.getElementById(`mob-nav-${t}`);
 
     if (t === tab) {
       if (el) el.classList.remove('hidden');
@@ -1311,8 +1415,12 @@ function switchTab(tab) {
     loadTickets();
     loadStats();
     if (!allTechnicians || allTechnicians.length === 0) loadTechnicians();
+  } else if (tab === 'assets') {
+    loadAssetsMaster();
   } else if (tab === 'rooms') {
     loadRoomsMaster();
+  } else if (tab === 'categories') {
+    loadCategoriesMaster();
   } else if (tab === 'reports') {
     updateSignersPreview();
     loadAppSettings();
@@ -1329,6 +1437,7 @@ function switchTab(tab) {
     loadUsers();
   }
 
+  applyRolePermissions();
   lucide.createIcons();
 }
 
@@ -1560,6 +1669,64 @@ async function loadTickets() {
   }
 }
 
+function computeTicketSlaMeta(t) {
+  if (!t) {
+    return { isOverdue: false, isPaused: false, badgeHtml: '', label: 'SLA -' };
+  }
+  const st = String(t.status || 'open').toLowerCase();
+  const pausedMins = Number(t.paused_minutes || 0);
+  if (st === 'resolved' || st === 'closed') {
+    const breached = t.sla_status === 'breached' || (t.resolved_at && t.target_resolve_time && new Date(t.resolved_at) > new Date(t.target_resolve_time));
+    return breached
+      ? { isOverdue: false, isPaused: false, label: 'SLA Terlambat', badgeHtml: '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-200">⚠ SLA Terlambat</span>' }
+      : { isOverdue: false, isPaused: false, label: 'SLA Tepat Waktu', badgeHtml: '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">✓ SLA Tepat Waktu</span>' };
+  }
+  if (st === 'pending') {
+    const extraMin = t.pending_started_at ? Math.max(0, Math.round((Date.now() - new Date(t.pending_started_at).getTime()) / 60000)) : 0;
+    const totalPause = pausedMins + extraMin;
+    return {
+      isOverdue: false,
+      isPaused: true,
+      label: `SLA Dijeda (${totalPause} mnt)`,
+      badgeHtml: `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-purple-100 text-purple-800 border border-purple-200">⏸ SLA Dijeda (${totalPause}m)</span>`
+    };
+  }
+  if (!t.target_resolve_time) {
+    return { isOverdue: false, isPaused: false, label: 'SLA Aktif', badgeHtml: '' };
+  }
+  const diffMin = Math.round((new Date(t.target_resolve_time).getTime() - Date.now()) / 60000);
+  if (diffMin < 0) {
+    const overAbs = Math.abs(diffMin);
+    const overText = overAbs >= 60 ? `${Math.floor(overAbs / 60)}j ${overAbs % 60}m` : `${overAbs}m`;
+    return {
+      isOverdue: true,
+      isPaused: false,
+      label: `Lewat SLA +${overText}`,
+      badgeHtml: `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-extrabold bg-rose-100 text-rose-700 border border-rose-300">⏰ Lewat SLA +${overText}</span>`
+    };
+  }
+  const remText = diffMin >= 60 ? `${Math.floor(diffMin / 60)}j ${diffMin % 60}m` : `${diffMin}m`;
+  if (diffMin <= 60) {
+    return {
+      isOverdue: false,
+      isPaused: false,
+      label: `Sisa SLA ${remText}`,
+      badgeHtml: `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-300">⏳ Sisa ${remText}</span>`
+    };
+  }
+  return {
+    isOverdue: false,
+    isPaused: false,
+    label: `Target ${remText}`,
+    badgeHtml: `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-slate-100 text-slate-600">⏱ ${remText}</span>`
+  };
+}
+
+function filterTicketsByOverdueSla() {
+  filterOnlyOverdueSla = !filterOnlyOverdueSla;
+  renderTickets();
+}
+
 function getFilteredTickets(list) {
   const search = (document.getElementById('filterSearch')?.value || '').trim().toLowerCase();
   const priority = document.getElementById('filterPriority')?.value || 'all';
@@ -1568,10 +1735,11 @@ function getFilteredTickets(list) {
 
   const dateScoped = getDateFilteredTickets(list);
   const filtered = dateScoped.filter(t => {
+    if (filterOnlyOverdueSla && !computeTicketSlaMeta(t).isOverdue) return false;
     if (priority && priority !== 'all' && t.priority !== priority) return false;
     if (roomId && String(t.room_id) !== String(roomId)) return false;
     if (search) {
-      const hay = [t.ticket_no, t.title, t.description, t.room_name, t.category_name, t.reporter_name, t.assigned_to_name]
+      const hay = [t.ticket_no, t.title, t.description, t.room_name, t.category_name, t.asset_name, t.reporter_name, t.assigned_to_name]
         .map(v => String(v || '').toLowerCase())
         .join(' ');
       if (!hay.includes(search)) return false;
@@ -1628,6 +1796,22 @@ function renderTickets() {
   const dateScopedTickets = getDateFilteredTickets(allTickets);
   window._lastRenderedLocalYmd = formatLocalYmd(new Date());
   let countOpen = 0, countAssigned = 0, countProgress = 0, countResolved = 0;
+
+  const overdueBanner = document.getElementById('slaAlertBanner');
+  const overdueText = document.getElementById('slaAlertText');
+  if (overdueBanner && overdueText) {
+    const overdueCount = (dateScopedTickets || []).filter(t => computeTicketSlaMeta(t).isOverdue).length;
+    if (overdueCount > 0 || filterOnlyOverdueSla) {
+      overdueText.textContent = filterOnlyOverdueSla
+        ? `Menampilkan tiket melewati batas SLA (${overdueCount} tiket)`
+        : `${overdueCount} tiket aktif telah melewati target waktu SLA!`;
+      const btn = overdueBanner.querySelector('button');
+      if (btn) btn.textContent = filterOnlyOverdueSla ? 'Tampilkan Semua' : 'Lihat Tiket Lewat SLA';
+      overdueBanner.classList.remove('hidden');
+    } else {
+      overdueBanner.classList.add('hidden');
+    }
+  }
 
   const summaryTextEl = document.getElementById('ticketFilterSummaryText');
   if (summaryTextEl) {
@@ -1725,6 +1909,10 @@ function renderTickets() {
       }
     }
 
+    const slaMeta = computeTicketSlaMeta(t);
+    const assetChip = t.asset_name
+      ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[9px] font-bold">💻 ${esc(t.asset_name)}</span>`
+      : '';
     const attachmentChips =
       (hasPhoto ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-bold">📷 Foto</span>' : '') +
       (hasProof ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-bold">✅ Bukti</span>' : '');
@@ -1743,6 +1931,7 @@ function renderTickets() {
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="ticket-date-chip">🕒 ${createdFullText}</span>
+        ${slaMeta.badgeHtml}
       </div>
       <div>
         <h4 class="font-bold text-slate-800 text-xs line-clamp-2 leading-snug">${safeTitle}</h4>
@@ -1750,6 +1939,7 @@ function renderTickets() {
           <i data-lucide="map-pin" class="w-3 h-3 mr-1 text-slate-400 shrink-0"></i>
           <span class="truncate">${safeRoom}</span>
         </p>
+        ${assetChip ? `<div class="mt-1">${assetChip}</div>` : ''}
       </div>
       <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-slate-500">
         <span class="truncate max-w-[135px]">👤 ${safeReporter}</span>
@@ -1782,6 +1972,7 @@ function renderTickets() {
             <span>${safeTicketNo}</span>
             ${attachmentChips}
           </div>
+          ${slaMeta.badgeHtml ? `<div class="mt-1">${slaMeta.badgeHtml}</div>` : ''}
         </td>
         <td class="px-3.5 py-3 text-slate-500 whitespace-nowrap text-xs align-middle">
           <div class="font-bold text-slate-700 leading-tight">${dateFormatted}</div>
@@ -1789,6 +1980,7 @@ function renderTickets() {
         </td>
         <td class="px-3.5 py-3 font-bold text-slate-800 whitespace-nowrap text-xs align-middle max-w-[180px] truncate" title="${safeRoom}">
           <span>🏥 ${safeRoom}</span>
+          ${assetChip ? `<div class="mt-0.5">${assetChip}</div>` : ''}
         </td>
         <td class="px-3.5 py-3 whitespace-nowrap text-xs align-middle">
           <span class="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg text-[10px] font-bold">${safeCategory}</span>
@@ -1825,15 +2017,19 @@ function renderTickets() {
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="ticket-date-chip">🕒 ${createdFullText}</span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="ticket-date-chip">🕒 ${createdFullText}</span>
+            ${slaMeta.badgeHtml}
+          </div>
           <div class="shrink-0">
             ${priorityBadge}
           </div>
         </div>
 
-        <div class="flex items-center space-x-1.5 min-w-0 font-bold text-slate-800 text-sm">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0 font-bold text-slate-800 text-sm">
           <span class="text-base shrink-0">🏥</span>
           <span class="truncate">${safeRoom}</span>
+          ${assetChip}
         </div>
 
         <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs text-slate-700 font-medium leading-relaxed">
@@ -2884,6 +3080,30 @@ async function openTicketModal(ticketId) {
     document.getElementById('modalCategory').textContent = selectedTicketForModal.category_name;
     document.getElementById('modalReporter').textContent = selectedTicketForModal.reporter_name;
     document.getElementById('modalPhone').textContent = selectedTicketForModal.reporter_phone;
+    const modalAssetRow = document.getElementById('modalAssetRow');
+    const modalAssetBadge = document.getElementById('modalAssetBadge');
+    if (modalAssetRow && modalAssetBadge) {
+      if (selectedTicketForModal.asset_name) {
+        modalAssetBadge.textContent = `💻 ${selectedTicketForModal.asset_name}`;
+        modalAssetRow.classList.remove('hidden');
+      } else {
+        modalAssetRow.classList.add('hidden');
+      }
+    }
+    const modalSlaBadge = document.getElementById('modalSlaBadge');
+    if (modalSlaBadge) {
+      const sla = computeTicketSlaMeta(selectedTicketForModal);
+      modalSlaBadge.textContent = sla.label || 'SLA -';
+      modalSlaBadge.className = sla.isOverdue
+        ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-300'
+        : (sla.isPaused
+          ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200'
+          : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200');
+    }
+    const modalCoord = document.getElementById('modalCoordControls');
+    if (modalCoord) {
+      modalCoord.classList.toggle('hidden', !isCoordinator);
+    }
     const modalCreatedAtEl = document.getElementById('modalCreatedAt');
     if (modalCreatedAtEl) {
       const { fullText } = formatTicketCreatedDateTime(selectedTicketForModal.created_at);
@@ -3992,6 +4212,10 @@ async function resolveImageDataUrlForShare(ticket, proofFile) {
   }
   if (!srcUrl) return '';
   if (String(srcUrl).startsWith('data:image/')) return srcUrl;
+  if (typeof window.imageUrlToDataUrl === 'function') {
+    const viaHelper = await window.imageUrlToDataUrl(srcUrl);
+    if (viaHelper) return viaHelper;
+  }
   try {
     const resp = await fetch(srcUrl);
     if (!resp.ok) return '';
@@ -4757,11 +4981,64 @@ async function exportExcel() {
       loadAppSettings(),
       ensureTicketPhotosForExport(tickets),
       (!window.ExcelJS && typeof window.ensureScriptLoaded === 'function')
-        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.14')
+        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.15')
         : Promise.resolve()
     ]);
     if (!window.ExcelJS) {
       throw new Error('Komponen pembuat Excel gagal dimuat');
+    }
+
+    const toJpegOrPngDataUrl = async (rawSrc) => {
+      let dataUrl = rawSrc || '';
+      if (!dataUrl) return '';
+      if (!dataUrl.startsWith('data:image/')) {
+        if (typeof window.imageUrlToDataUrl === 'function') {
+          dataUrl = await window.imageUrlToDataUrl(dataUrl);
+        } else {
+          try {
+            const r = await fetch(dataUrl);
+            if (r.ok) {
+              const b = await r.blob();
+              dataUrl = await new Promise((resolve) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : '');
+                fr.onerror = () => resolve('');
+                fr.readAsDataURL(b);
+              });
+            }
+          } catch (e) { dataUrl = ''; }
+        }
+      }
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) return '';
+      if (/^data:image\/(png|jpe?g);base64,/i.test(dataUrl)) return dataUrl;
+      // Convert WebP or non-PNG/JPEG formats into JPEG via canvas for ExcelJS compatibility
+      try {
+        return await new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = img.width || 480;
+            c.height = img.height || 360;
+            const ctx = c.getContext('2d');
+            if (!ctx) return resolve('');
+            ctx.drawImage(img, 0, 0);
+            resolve(c.toDataURL('image/jpeg', 0.8));
+          };
+          img.onerror = () => resolve('');
+          img.src = dataUrl;
+        });
+      } catch (e) {
+        return '';
+      }
+    };
+
+    const resolvedExcelImgs = {};
+    for (let i = 0; i < tickets.length; i += 1) {
+      const t = tickets[i];
+      const docUrl = t.proof_photo_url || t.photo_url || '';
+      if (docUrl) {
+        resolvedExcelImgs[t.id] = await toJpegOrPngDataUrl(docUrl);
+      }
     }
 
     const fmtDt = typeof window.formatDateTimeId === 'function'
@@ -4801,7 +5078,7 @@ async function exportExcel() {
     headerRow.height = 24;
 
     tickets.forEach((t, idx) => {
-      const docUrl = t.proof_photo_url || t.photo_url || '';
+      const docUrl = resolvedExcelImgs[t.id] || t.proof_photo_url || t.photo_url || '';
       const dataImgMatch = typeof docUrl === 'string'
         ? docUrl.match(/^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i)
         : null;
@@ -5285,10 +5562,22 @@ async function loadGatewaySettings() {
     document.getElementById('cfg_wa_enabled').checked = cfg.wa_gateway_enabled === '1';
     document.getElementById('cfg_wa_provider').value = cfg.wa_gateway_provider || 'fonnte';
     document.getElementById('cfg_wa_url').value = cfg.wa_api_url || 'https://api.fonnte.com/send';
-    document.getElementById('cfg_wa_token').value = cfg.wa_api_token || '';
+    const waTokenEl = document.getElementById('cfg_wa_token');
+    if (waTokenEl) {
+      waTokenEl.value = cfg.wa_api_token || '';
+      waTokenEl.placeholder = cfg.has_wa_api_token
+        ? '•••• Tersimpan aman di server (kosongkan jika tidak diganti)'
+        : 'Masukkan token API gateway Anda';
+    }
 
     document.getElementById('cfg_tg_enabled').checked = cfg.telegram_enabled === '1';
-    document.getElementById('cfg_tg_token').value = cfg.telegram_bot_token || '';
+    const tgTokenEl = document.getElementById('cfg_tg_token');
+    if (tgTokenEl) {
+      tgTokenEl.value = cfg.telegram_bot_token || '';
+      tgTokenEl.placeholder = cfg.has_telegram_bot_token
+        ? '•••• Tersimpan aman di server (kosongkan jika tidak diganti)'
+        : '123456789:ABCDefgh...';
+    }
     document.getElementById('cfg_tg_chat_id').value = cfg.telegram_chat_id || '';
 
     document.getElementById('cfg_email_enabled').checked = cfg.email_enabled === '1';
@@ -5296,7 +5585,18 @@ async function loadGatewaySettings() {
     document.getElementById('cfg_smtp_port').value = cfg.smtp_port || '587';
     document.getElementById('cfg_smtp_from').value = cfg.smtp_from_name || 'Helpdesk IT RSUD Labuha';
     document.getElementById('cfg_smtp_user').value = cfg.smtp_user || '';
-    document.getElementById('cfg_smtp_pass').value = cfg.smtp_pass || '';
+    const emailWebhookEl = document.getElementById('cfg_email_webhook_url');
+    if (emailWebhookEl) {
+      emailWebhookEl.value = cfg.email_webhook_url || '';
+    }
+    const smtpPassEl = document.getElementById('cfg_smtp_pass');
+    if (smtpPassEl) {
+      smtpPassEl.value = cfg.smtp_pass || '';
+      smtpPassEl.placeholder = cfg.has_smtp_pass
+        ? '•••• Tersimpan aman di server (kosongkan jika tidak diganti)'
+        : '••••••••••••••••';
+    }
+    refreshBatteryOptimizationBadge();
   } catch (err) {
     console.error(err);
   }
@@ -5325,10 +5625,8 @@ async function saveGatewaySettings() {
     wa_gateway_enabled: document.getElementById('cfg_wa_enabled').checked ? '1' : '0',
     wa_gateway_provider: document.getElementById('cfg_wa_provider').value,
     wa_api_url: document.getElementById('cfg_wa_url').value,
-    wa_api_token: document.getElementById('cfg_wa_token').value,
 
     telegram_enabled: document.getElementById('cfg_tg_enabled').checked ? '1' : '0',
-    telegram_bot_token: document.getElementById('cfg_tg_token').value,
     telegram_chat_id: document.getElementById('cfg_tg_chat_id').value,
 
     email_enabled: document.getElementById('cfg_email_enabled').checked ? '1' : '0',
@@ -5336,8 +5634,15 @@ async function saveGatewaySettings() {
     smtp_port: document.getElementById('cfg_smtp_port').value,
     smtp_from_name: document.getElementById('cfg_smtp_from').value,
     smtp_user: document.getElementById('cfg_smtp_user').value,
-    smtp_pass: document.getElementById('cfg_smtp_pass').value
+    email_webhook_url: (document.getElementById('cfg_email_webhook_url')?.value || '').trim()
   };
+
+  const waTokenVal = (document.getElementById('cfg_wa_token')?.value || '').trim();
+  const tgTokenVal = (document.getElementById('cfg_tg_token')?.value || '').trim();
+  const smtpPassVal = (document.getElementById('cfg_smtp_pass')?.value || '').trim();
+  if (waTokenVal) payload.wa_api_token = waTokenVal;
+  if (tgTokenVal) payload.telegram_bot_token = tgTokenVal;
+  if (smtpPassVal) payload.smtp_pass = smtpPassVal;
 
   try {
     const res = await fetch('/api/settings', {
@@ -5703,6 +6008,615 @@ async function loadNotificationLogs() {
   } catch (err) {
     console.error('Failed to load logs:', err);
   }
+}
+
+// ============================================================================
+// KATEGORI & TARGET SLA CRUD (KOORDINATOR ONLY)
+// ============================================================================
+async function loadCategoriesMaster() {
+  try {
+    const res = await fetch('/api/categories');
+    const data = await res.json();
+    if (res.ok && Array.isArray(data)) {
+      allCategories = data;
+      renderCategoriesGrid();
+    }
+  } catch (err) {
+    console.warn('Load categories warning:', err);
+  }
+}
+
+function renderCategoriesGrid() {
+  const grid = document.getElementById('categoriesGrid');
+  if (!grid) return;
+  if (!allCategories || allCategories.length === 0) {
+    grid.innerHTML = '<div class="col-span-full p-8 text-center text-slate-400 bg-white rounded-2xl border border-dashed">Belum ada data kategori kendala.</div>';
+    return;
+  }
+  const prioColors = {
+    critical: 'bg-rose-100 text-rose-800',
+    high: 'bg-orange-100 text-orange-800',
+    medium: 'bg-amber-100 text-amber-800',
+    low: 'bg-sky-100 text-sky-800'
+  };
+  grid.innerHTML = allCategories.map(c => {
+    const badgeCls = prioColors[c.default_priority] || 'bg-slate-100 text-slate-700';
+    return `
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200">${esc(c.code || '-')}</span>
+              <h3 class="font-bold text-slate-800 text-sm mt-1.5">${esc(c.name)}</h3>
+            </div>
+            <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${badgeCls}">${esc(c.default_priority || 'medium')}</span>
+          </div>
+          ${c.description ? `<p class="text-[11px] text-slate-500 mt-1">${esc(c.description)}</p>` : ''}
+        </div>
+        <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+          <div class="text-slate-600 font-semibold">
+            <span>⏱ Respon: <b>${Number(c.sla_response_minutes || 30)}m</b></span>
+            <span class="mx-1">•</span>
+            <span>Selesai: <b>${Number(c.sla_resolve_hours || 4)}j</b></span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="openCategoryModal(${Number(c.id)})" class="p-1.5 text-sky-600 hover:bg-sky-50 rounded-lg" title="Edit Kategori">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" onclick="deleteCategoryById(${Number(c.id)})" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg" title="Hapus Kategori">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function openCategoryModal(catId = null) {
+  const modal = document.getElementById('categoryModal');
+  const form = document.getElementById('categoryForm');
+  if (!modal || !form) return;
+  form.reset();
+  const cat = catId ? allCategories.find(x => Number(x.id) === Number(catId)) : null;
+  document.getElementById('catFormId').value = cat ? String(cat.id) : '';
+  document.getElementById('categoryModalTitle').textContent = cat ? `Edit Kategori: ${cat.name}` : 'Tambah Kategori & Target SLA';
+  document.getElementById('catFormName').value = cat ? (cat.name || '') : '';
+  document.getElementById('catFormCode').value = cat ? (cat.code || '') : '';
+  document.getElementById('catFormSlaResp').value = cat ? (cat.sla_response_minutes || 30) : 30;
+  document.getElementById('catFormSlaHours').value = cat ? (cat.sla_resolve_hours || 4) : 4;
+  document.getElementById('catFormPriority').value = cat ? (cat.default_priority || 'medium') : 'medium';
+  document.getElementById('catFormDesc').value = cat ? (cat.description || '') : '';
+  modal.classList.remove('hidden');
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function closeCategoryModal() {
+  document.getElementById('categoryModal')?.classList.add('hidden');
+}
+
+async function deleteCategoryById(id) {
+  const c = allCategories.find(x => Number(x.id) === Number(id));
+  const ask = await Swal.fire({
+    icon: 'warning',
+    title: 'Hapus Kategori?',
+    text: `Kategori "${c ? c.name : id}" akan dihapus dari daftar pilihan.`,
+    showCancelButton: true,
+    confirmButtonColor: '#dc2626',
+    confirmButtonText: 'Ya, Hapus',
+    cancelButtonText: 'Batal'
+  });
+  if (!ask.isConfirmed) return;
+  try {
+    const res = await fetch(`/api/categories/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gagal menghapus kategori');
+    await loadCategoriesMaster();
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Kategori dihapus', showConfirmButton: false, timer: 1800 });
+  } catch (err) {
+    Swal.fire('Gagal', err.message, 'error');
+  }
+}
+
+document.getElementById('categoryForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('catFormId').value;
+  const payload = {
+    name: document.getElementById('catFormName').value.trim(),
+    code: document.getElementById('catFormCode').value.trim().toUpperCase(),
+    sla_response_minutes: parseInt(document.getElementById('catFormSlaResp').value, 10) || 30,
+    sla_resolve_hours: parseInt(document.getElementById('catFormSlaHours').value, 10) || 4,
+    default_priority: document.getElementById('catFormPriority').value,
+    description: document.getElementById('catFormDesc').value.trim()
+  };
+  try {
+    const res = await fetch(id ? `/api/categories/${id}` : '/api/categories', {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gagal menyimpan kategori');
+    closeCategoryModal();
+    await loadCategoriesMaster();
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Kategori & SLA disimpan', showConfirmButton: false, timer: 2000 });
+  } catch (err) {
+    Swal.fire('Gagal', err.message, 'error');
+  }
+});
+
+// ============================================================================
+// INVENTARIS ASET & PERANGKAT IT + QR PERANGKAT
+// ============================================================================
+async function loadAssetsMaster() {
+  try {
+    const res = await fetch('/api/assets');
+    const data = await res.json();
+    if (res.ok && Array.isArray(data)) {
+      allAssets = data;
+      populateAssetRoomOptions();
+      renderAssetsGrid();
+    }
+  } catch (err) {
+    console.warn('Load assets warning:', err);
+  }
+}
+
+function populateAssetRoomOptions() {
+  const filterSel = document.getElementById('assetFilterRoom');
+  const formSel = document.getElementById('assetFormRoom');
+  const prevFilter = filterSel ? filterSel.value : '';
+  const rooms = Array.isArray(allRooms) ? allRooms : [];
+  if (filterSel) {
+    filterSel.innerHTML = '<option value="">Semua Ruangan</option>' +
+      rooms.map(r => `<option value="${r.id}">${esc(r.name)}${r.building ? ` (${esc(r.building)})` : ''}</option>`).join('');
+    if (prevFilter) filterSel.value = prevFilter;
+  }
+  if (formSel) {
+    formSel.innerHTML = '<option value="">-- Pilih Ruangan / Unit --</option>' +
+      rooms.map(r => `<option value="${r.id}">${esc(r.name)}${r.building ? ` (${esc(r.building)})` : ''}</option>`).join('');
+  }
+}
+
+function renderAssetsGrid() {
+  const grid = document.getElementById('assetsGrid');
+  if (!grid) return;
+  const roomFilter = document.getElementById('assetFilterRoom')?.value || '';
+  const search = (document.getElementById('assetSearchInput')?.value || '').trim().toLowerCase();
+  const isCoord = isCoordinatorRole(activeUser);
+
+  const list = (allAssets || []).filter(a => {
+    if (roomFilter && String(a.room_id || '') !== String(roomFilter)) return false;
+    if (search) {
+      const hay = [a.asset_code, a.name, a.asset_type, a.brand_model, a.serial_number, a.room_name]
+        .map(v => String(v || '').toLowerCase()).join(' ');
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  if (list.length === 0) {
+    grid.innerHTML = '<div class="col-span-full p-8 text-center text-slate-400 bg-white rounded-2xl border border-dashed">Belum ada data aset perangkat IT yang sesuai filter.</div>';
+    return;
+  }
+
+  const condBadge = {
+    baik: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">● Baik / Aktif</span>',
+    perlu_servis: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">● Perlu Servis</span>',
+    rusak: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">● Rusak / Afkir</span>'
+  };
+
+  grid.innerHTML = list.map(a => `
+    <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between space-y-3">
+      <div>
+        <div class="flex items-start justify-between gap-2">
+          <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${esc(a.asset_code)}</span>
+          ${condBadge[a.condition] || condBadge.baik}
+        </div>
+        <h3 class="font-bold text-slate-800 text-sm mt-2">${esc(a.name)}</h3>
+        <p class="text-[11px] text-slate-500 mt-0.5">${esc(a.asset_type || 'Perangkat IT')}${a.brand_model ? ` • ${esc(a.brand_model)}` : ''}</p>
+        <div class="mt-2 space-y-0.5 text-[11px] text-slate-600">
+          <div>🏥 Unit: <b>${esc(a.room_name || 'Belum ditetapkan')}</b></div>
+          ${a.serial_number ? `<div class="font-mono text-[10px] text-slate-500">S/N: ${esc(a.serial_number)}</div>` : ''}
+        </div>
+      </div>
+      <div class="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
+        <button type="button" onclick="printAssetQrSticker(${Number(a.id)})" class="px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-xl text-[11px] font-bold inline-flex items-center space-x-1">
+          <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+          <span>QR Aset</span>
+        </button>
+        <div class="flex items-center gap-1">
+          <button type="button" onclick="openAssetModal(${Number(a.id)})" class="p-1.5 text-sky-600 hover:bg-sky-50 rounded-lg" title="Edit Aset">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+          </button>
+          ${isCoord ? `
+          <button type="button" onclick="deleteAssetById(${Number(a.id)})" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg" title="Hapus Aset">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          </button>` : ''}
+        </div>
+      </div>
+    </div>
+  `).join('');
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function openAssetModal(assetId = null) {
+  populateAssetRoomOptions();
+  const modal = document.getElementById('assetModal');
+  const form = document.getElementById('assetForm');
+  if (!modal || !form) return;
+  form.reset();
+  const a = assetId ? allAssets.find(x => Number(x.id) === Number(assetId)) : null;
+  document.getElementById('assetFormId').value = a ? String(a.id) : '';
+  document.getElementById('assetModalTitle').textContent = a ? `Edit Aset: ${a.name}` : 'Tambah Aset / Perangkat IT';
+  document.getElementById('assetFormCode').value = a ? (a.asset_code || '') : '';
+  document.getElementById('assetFormType').value = a ? (a.asset_type || 'PC / Laptop') : 'PC / Laptop';
+  document.getElementById('assetFormName').value = a ? (a.name || '') : '';
+  document.getElementById('assetFormBrand').value = a ? (a.brand_model || '') : '';
+  document.getElementById('assetFormSerial').value = a ? (a.serial_number || '') : '';
+  document.getElementById('assetFormRoom').value = a && a.room_id ? String(a.room_id) : '';
+  document.getElementById('assetFormCondition').value = a ? (a.condition || 'baik') : 'baik';
+  modal.classList.remove('hidden');
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function closeAssetModal() {
+  document.getElementById('assetModal')?.classList.add('hidden');
+}
+
+async function deleteAssetById(id) {
+  const a = allAssets.find(x => Number(x.id) === Number(id));
+  const ask = await Swal.fire({
+    icon: 'warning',
+    title: 'Hapus Data Aset IT?',
+    text: `Perangkat "${a ? a.name : id}" akan dihapus dari inventaris.`,
+    showCancelButton: true,
+    confirmButtonColor: '#dc2626',
+    confirmButtonText: 'Ya, Hapus',
+    cancelButtonText: 'Batal'
+  });
+  if (!ask.isConfirmed) return;
+  try {
+    const res = await fetch(`/api/assets/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gagal menghapus aset');
+    await loadAssetsMaster();
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Aset dihapus', showConfirmButton: false, timer: 1800 });
+  } catch (err) {
+    Swal.fire('Gagal', err.message, 'error');
+  }
+}
+
+document.getElementById('assetForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('assetFormId').value;
+  const payload = {
+    asset_code: document.getElementById('assetFormCode').value.trim().toUpperCase(),
+    asset_type: document.getElementById('assetFormType').value,
+    name: document.getElementById('assetFormName').value.trim(),
+    brand_model: document.getElementById('assetFormBrand').value.trim(),
+    serial_number: document.getElementById('assetFormSerial').value.trim(),
+    room_id: document.getElementById('assetFormRoom').value ? parseInt(document.getElementById('assetFormRoom').value, 10) : null,
+    condition: document.getElementById('assetFormCondition').value
+  };
+  try {
+    const res = await fetch(id ? `/api/assets/${id}` : '/api/assets', {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gagal menyimpan data aset');
+    closeAssetModal();
+    await loadAssetsMaster();
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Data aset disimpan', showConfirmButton: false, timer: 2000 });
+  } catch (err) {
+    Swal.fire('Gagal', err.message, 'error');
+  }
+});
+
+async function printAssetQrSticker(assetId) {
+  try {
+    const res = await fetch(`/api/assets/${assetId}/qr`);
+    const data = await res.json();
+    if (!res.ok || !data || !data.qrDataUrl) {
+      throw new Error((data && data.error) || 'Gagal membuat QR stiker aset');
+    }
+    const a = data.asset || {};
+    const filename = `QR-ASET-${String(a.asset_code || assetId).replace(/[^A-Za-z0-9_-]/g, '_')}.png`;
+    Swal.fire({
+      title: `Stiker QR: ${esc(a.asset_code || '')}`,
+      html: `
+        <div class="space-y-3 text-center">
+          <div class="inline-block p-3 bg-white border-2 border-slate-200 rounded-2xl shadow-sm">
+            <img src="${data.qrDataUrl}" alt="QR Aset" class="w-48 h-48 mx-auto object-contain">
+            <p class="font-bold text-slate-800 text-xs mt-2">${esc(a.name || '-')}</p>
+            <p class="text-[11px] text-slate-500">${esc(a.room_name || 'RSUD Labuha')} • ${esc(a.asset_code || '')}</p>
+          </div>
+          <p class="text-[10px] text-slate-400 break-all font-mono">${esc(data.reportUrl)}</p>
+          <div class="flex flex-wrap justify-center gap-2 pt-1">
+            <a href="${data.qrDataUrl}" download="${esc(filename)}" class="px-3.5 py-2 bg-teal-600 text-white rounded-xl text-xs font-bold">⬇ Unduh PNG</a>
+            <a href="${esc(data.reportUrl)}" target="_blank" class="px-3.5 py-2 bg-sky-600 text-white rounded-xl text-xs font-bold">📝 Uji Form Lapor</a>
+          </div>
+        </div>
+      `,
+      confirmButtonText: 'Tutup',
+      confirmButtonColor: '#334155'
+    });
+  } catch (err) {
+    Swal.fire('Error', err.message, 'error');
+  }
+}
+
+// ============================================================================
+// EDIT & HAPUS TIKET (KOORDINATOR ONLY)
+// ============================================================================
+async function openEditTicketModal() {
+  if (!isCoordinatorRole(activeUser)) {
+    Swal.fire('Akses Ditolak', 'Hanya Koordinator / Kepala IT yang berwenang mengedit metadata tiket.', 'warning');
+    return;
+  }
+  const t = selectedTicketForModal;
+  if (!t) return;
+  if (!allCategories || allCategories.length === 0) await loadCategoriesMaster();
+  if (!allAssets || allAssets.length === 0) await loadAssetsMaster();
+
+  document.getElementById('editTicketId').value = String(t.id);
+  const roomSel = document.getElementById('editTicketRoom');
+  const catSel = document.getElementById('editTicketCategory');
+  const assetSel = document.getElementById('editTicketAsset');
+
+  if (roomSel) {
+    roomSel.innerHTML = (allRooms || []).map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
+    if (t.room_id) roomSel.value = String(t.room_id);
+  }
+  if (catSel) {
+    catSel.innerHTML = (allCategories || []).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+    if (t.category_id) catSel.value = String(t.category_id);
+  }
+  if (assetSel) {
+    assetSel.innerHTML = '<option value="">-- Tidak terkait aset tertentu --</option>' +
+      (allAssets || []).map(a => `<option value="${a.id}">${esc(a.asset_code)} - ${esc(a.name)}</option>`).join('');
+    assetSel.value = t.asset_id ? String(t.asset_id) : '';
+  }
+  document.getElementById('editTicketPriority').value = t.priority || 'medium';
+  document.getElementById('editTicketTitle').value = t.title || '';
+  document.getElementById('editTicketDesc').value = t.description || '';
+  document.getElementById('editTicketModal')?.classList.remove('hidden');
+}
+
+function closeEditTicketModal() {
+  document.getElementById('editTicketModal')?.classList.add('hidden');
+}
+
+document.getElementById('editTicketForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('editTicketId').value;
+  if (!id) return;
+  const payload = {
+    room_id: parseInt(document.getElementById('editTicketRoom').value, 10) || undefined,
+    category_id: parseInt(document.getElementById('editTicketCategory').value, 10) || undefined,
+    asset_id: document.getElementById('editTicketAsset').value ? parseInt(document.getElementById('editTicketAsset').value, 10) : null,
+    priority: document.getElementById('editTicketPriority').value,
+    title: document.getElementById('editTicketTitle').value.trim(),
+    description: document.getElementById('editTicketDesc').value.trim()
+  };
+  try {
+    const res = await fetch(`/api/tickets/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gagal memperbarui tiket');
+    closeEditTicketModal();
+    await loadTickets();
+    await openTicketModal(Number(id));
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Metadata tiket diperbarui', showConfirmButton: false, timer: 2000 });
+  } catch (err) {
+    Swal.fire('Gagal', err.message, 'error');
+  }
+});
+
+async function confirmDeleteCurrentTicket() {
+  if (!isCoordinatorRole(activeUser)) {
+    Swal.fire('Akses Ditolak', 'Hanya Koordinator / Kepala IT yang dapat menghapus tiket.', 'warning');
+    return;
+  }
+  const t = selectedTicketForModal;
+  if (!t) return;
+  const ask = await Swal.fire({
+    icon: 'warning',
+    title: `Hapus Tiket ${esc(t.ticket_no)}?`,
+    text: 'Tiket dan riwayat lognya akan dihapus permanen. Gunakan hanya untuk laporan spam/dobel.',
+    showCancelButton: true,
+    confirmButtonColor: '#dc2626',
+    confirmButtonText: 'Ya, Hapus Permanen',
+    cancelButtonText: 'Batal'
+  });
+  if (!ask.isConfirmed) return;
+  try {
+    const res = await fetch(`/api/tickets/${t.id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Gagal menghapus tiket');
+    document.getElementById('ticketModal')?.classList.add('hidden');
+    await Promise.all([loadTickets(), loadStats()]);
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Tiket berhasil dihapus', showConfirmButton: false, timer: 2000 });
+  } catch (err) {
+    Swal.fire('Gagal', err.message, 'error');
+  }
+}
+
+// ============================================================================
+// RESTORE BACKUP DATABASE (.JSON)
+// ============================================================================
+async function handleRestoreBackupFile(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  event.target.value = '';
+  try {
+    const text = await file.text();
+    const bundle = JSON.parse(text);
+    const tables = bundle?.tables || bundle;
+    if (!tables || typeof tables !== 'object') {
+      throw new Error('Format file backup JSON tidak valid');
+    }
+    const counts = {
+      rooms: Array.isArray(tables.rooms) ? tables.rooms.length : 0,
+      categories: Array.isArray(tables.categories) ? tables.categories.length : 0,
+      assets: Array.isArray(tables.assets) ? tables.assets.length : 0,
+      tickets: Array.isArray(tables.tickets) ? tables.tickets.length : 0
+    };
+    const confirm = await Swal.fire({
+      icon: 'question',
+      title: 'Pulihkan Data dari Backup?',
+      html: `
+        <div class="text-left text-xs space-y-1.5">
+          <p>File <b>${esc(file.name)}</b> berisi:</p>
+          <ul class="list-disc pl-4 text-slate-600">
+            <li>Ruangan: <b>${counts.rooms}</b></li>
+            <li>Kategori SLA: <b>${counts.categories}</b></li>
+            <li>Aset IT: <b>${counts.assets}</b></li>
+            <li>Tiket: <b>${counts.tickets}</b></li>
+          </ul>
+          <p class="text-amber-700 font-semibold pt-1">Data yang sudah ada akan di-upsert (aman tanpa menghapus akun login).</p>
+        </div>
+      `,
+      showCancelButton: true,
+      confirmButtonText: 'Ya, Pulihkan Sekarang',
+      cancelButtonText: 'Batal',
+      confirmButtonColor: '#d97706'
+    });
+    if (!confirm.isConfirmed) return;
+
+    Swal.fire({ title: 'Memulihkan Backup...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    const res = await fetch('/api/settings/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bundle)
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || 'Gagal memulihkan backup');
+
+    await Promise.all([loadRoomsMaster(), loadCategoriesMaster(), loadAssetsMaster(), loadTickets(), loadStats(), loadGatewaySettings()]);
+    Swal.fire({ icon: 'success', title: 'Pemulihan Backup Selesai!', text: 'Seluruh data dari file JSON telah disinkronkan.' });
+  } catch (err) {
+    Swal.fire('Gagal Restore Backup', err.message || 'Pastikan file JSON berasal dari ekspor resmi SIM-ETIKET.', 'error');
+  }
+}
+
+// ============================================================================
+// IN-APP QR CODE SCANNER MODAL (BarcodeDetector + bundled jsQR)
+// ============================================================================
+let qrScannerStream = null;
+let qrScannerRaf = null;
+let qrScannerActive = false;
+
+async function openQrScannerModal() {
+  const modal = document.getElementById('qrScannerModal');
+  const video = document.getElementById('qrScannerVideo');
+  const canvas = document.getElementById('qrScannerCanvas');
+  const statusEl = document.getElementById('qrScannerStatus');
+  if (!modal || !video || !canvas) return;
+
+  modal.classList.remove('hidden');
+  qrScannerActive = true;
+  if (statusEl) statusEl.textContent = 'Mengaktifkan kamera...';
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (statusEl) statusEl.textContent = 'Kamera browser tidak tersedia pada mode ini. Gunakan Form Lapor Manual atau browser HTTPS.';
+    return;
+  }
+
+  try {
+    qrScannerStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+    video.srcObject = qrScannerStream;
+    await video.play();
+    if (statusEl) statusEl.textContent = 'Arahkan kamera ke stiker QR ruangan atau aset IT...';
+
+    const detector = ('BarcodeDetector' in window) ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const tick = async () => {
+      if (!qrScannerActive) return;
+      if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+        try {
+          if (detector) {
+            const codes = await detector.detect(video);
+            if (codes && codes.length > 0 && codes[0].rawValue) {
+              handleDecodedQrValue(codes[0].rawValue);
+              return;
+            }
+          }
+          if (typeof window.jsQR === 'function' && ctx) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+            if (code && code.data) {
+              handleDecodedQrValue(code.data);
+              return;
+            }
+          }
+        } catch (scanErr) { }
+      }
+      qrScannerRaf = requestAnimationFrame(tick);
+    };
+    qrScannerRaf = requestAnimationFrame(tick);
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = `Izin kamera belum diberikan (${err.message || 'Camera blocked'}).`;
+    }
+  }
+}
+
+function closeQrScannerModal() {
+  qrScannerActive = false;
+  if (qrScannerRaf) {
+    cancelAnimationFrame(qrScannerRaf);
+    qrScannerRaf = null;
+  }
+  if (qrScannerStream) {
+    qrScannerStream.getTracks().forEach(tr => tr.stop());
+    qrScannerStream = null;
+  }
+  const video = document.getElementById('qrScannerVideo');
+  if (video) video.srcObject = null;
+  document.getElementById('qrScannerModal')?.classList.add('hidden');
+}
+
+function handleDecodedQrValue(rawText) {
+  closeQrScannerModal();
+  const val = String(rawText || '').trim();
+  if (!val) return;
+  try {
+    const u = new URL(val, window.location.origin);
+    if (u.pathname.includes('lapor')) {
+      const targetUrl = `/lapor.html${u.search}`;
+      window.location.href = targetUrl;
+      return;
+    }
+    if (u.pathname.includes('track')) {
+      window.location.href = `/track.html${u.search}`;
+      return;
+    }
+  } catch (e) { }
+
+  Swal.fire({
+    icon: 'info',
+    title: 'QR Code Terbaca',
+    text: val,
+    showCancelButton: true,
+    confirmButtonText: 'Buka Form Lapor',
+    cancelButtonText: 'Tutup'
+  }).then(r => {
+    if (r.isConfirmed) window.location.href = '/lapor.html';
+  });
 }
 
 // Bersihkan badge & drawer Netlify secara otomatis di web & APK

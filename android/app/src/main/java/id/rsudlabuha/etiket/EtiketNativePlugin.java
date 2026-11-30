@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import androidx.core.content.pm.PackageInfoCompat;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
@@ -419,16 +420,74 @@ public class EtiketNativePlugin extends Plugin {
             PackageInfo pInfo = pm.getPackageInfo(getContext().getPackageName(), 0);
             long versionCode = PackageInfoCompat.getLongVersionCode(pInfo);
             ret.put("packageName", getContext().getPackageName());
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "1.5");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "1.7");
             ret.put("versionCode", versionCode);
             ret.put("hasWhatsAppPhotoShare", true);
         } catch (Exception e) {
             ret.put("packageName", getContext().getPackageName());
-            ret.put("versionName", "1.5");
-            ret.put("versionCode", 6);
+            ret.put("versionName", "1.7");
+            ret.put("versionCode", 8);
             ret.put("hasWhatsAppPhotoShare", true);
         }
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void isBatteryOptimizationIgnored(PluginCall call) {
+        JSObject ret = new JSObject();
+        boolean ignored = true;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    ignored = pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+                }
+            }
+        } catch (Exception ignoredEx) {}
+        ret.put("ignored", ignored);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestIgnoreBatteryOptimization(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    String pkg = getContext().getPackageName();
+                    PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+                    if (pm != null && pm.isIgnoringBatteryOptimizations(pkg)) {
+                        JSObject ret = new JSObject();
+                        ret.put("ignored", true);
+                        ret.put("alreadyIgnored", true);
+                        call.resolve(ret);
+                        return;
+                    }
+                    Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    intent.setData(Uri.parse("package:" + pkg));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getActivity().startActivity(intent);
+                    JSObject ret = new JSObject();
+                    ret.put("opened", true);
+                    call.resolve(ret);
+                    return;
+                }
+                JSObject ret = new JSObject();
+                ret.put("ignored", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                try {
+                    Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getActivity().startActivity(fallback);
+                    JSObject ret = new JSObject();
+                    ret.put("opened", true);
+                    ret.put("fallback", true);
+                    call.resolve(ret);
+                } catch (Exception ex2) {
+                    call.reject("Gagal membuka pengaturan optimasi baterai: " + ex2.getMessage());
+                }
+            }
+        });
     }
 
     @PluginMethod

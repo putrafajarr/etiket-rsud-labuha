@@ -77,8 +77,14 @@ CREATE TABLE IF NOT EXISTS tickets (
   actual_resolve_time TIMESTAMP WITH TIME ZONE,
   sla_status VARCHAR(30) DEFAULT 'on_track',
   pending_reason TEXT,
+  pending_started_at TIMESTAMP WITH TIME ZONE,
+  paused_minutes INTEGER DEFAULT 0,
+  asset_id INTEGER,
+  asset_name VARCHAR(200),
   resolution_notes TEXT,
+  improvement_suggestion TEXT,
   proof_photo_url TEXT,
+  wa_sent_at TIMESTAMP WITH TIME ZONE,
   satisfaction_rating INTEGER,
   satisfaction_feedback TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -110,6 +116,37 @@ CREATE TABLE IF NOT EXISTS notifications_log (
   error_message TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 8. Tabel Inventaris / Aset Perangkat IT per Ruangan
+CREATE TABLE IF NOT EXISTS assets (
+  id SERIAL PRIMARY KEY,
+  asset_code VARCHAR(80) UNIQUE NOT NULL,
+  name VARCHAR(200) NOT NULL,
+  asset_type VARCHAR(80) DEFAULT 'PC / Laptop',
+  brand_model VARCHAR(150),
+  serial_number VARCHAR(120),
+  room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
+  room_name VARCHAR(255),
+  condition VARCHAR(40) DEFAULT 'baik',
+  purchase_year INTEGER,
+  notes TEXT,
+  is_active INTEGER DEFAULT 1,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+GRANT SELECT ON public.assets TO anon, authenticated;
+GRANT ALL ON public.assets TO service_role;
+GRANT USAGE, SELECT ON SEQUENCE public.assets_id_seq TO service_role;
+
+-- 9. Tabel Sesi Login Aman
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role VARCHAR(50) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+  expires_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP + INTERVAL '14 days')
+);
+GRANT ALL ON public.user_sessions TO service_role;
 
 -- SEED DATA DEFAULT RSUD LABUHA
 -- 1. Pengaturan Default

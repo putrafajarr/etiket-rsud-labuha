@@ -155,5 +155,60 @@ router.get('/backup', async (req, res) => {
   }
 });
 
+// POST restore database backup JSON
+router.post('/restore', async (req, res) => {
+  try {
+    const bundle = req.body;
+    const tables = bundle && bundle.tables;
+    if (!tables) {
+      return res.status(400).json({ error: 'Format file backup tidak valid' });
+    }
+    const counts = { settings: 0, categories: 0, rooms: 0, assets: 0, tickets: 0 };
+    for (const s of (tables.system_settings || [])) {
+      await query.run(`
+        INSERT INTO system_settings (key, value, description, updated_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+      `, [s.key, s.value || '', s.description || null]);
+      counts.settings++;
+    }
+    for (const c of (tables.categories || [])) {
+      await query.run(`
+        INSERT INTO categories (id, name, code, description, icon, default_priority, sla_response_minutes, sla_resolve_hours, is_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET name = excluded.name, code = excluded.code, default_priority = excluded.default_priority, sla_response_minutes = excluded.sla_response_minutes, sla_resolve_hours = excluded.sla_resolve_hours
+      `, [c.id, c.name, c.code, c.description || null, c.icon || 'wrench', c.default_priority || 'medium', c.sla_response_minutes || 30, c.sla_resolve_hours || 4, c.is_active ?? 1]);
+      counts.categories++;
+    }
+    for (const r of (tables.rooms || [])) {
+      await query.run(`
+        INSERT INTO rooms (id, name, code, building, floor, pic_name, pic_phone, is_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET name = excluded.name, code = excluded.code, building = excluded.building, floor = excluded.floor, pic_name = excluded.pic_name, pic_phone = excluded.pic_phone
+      `, [r.id, r.name, r.code, r.building || null, r.floor || null, r.pic_name || null, r.pic_phone || null, r.is_active ?? 1]);
+      counts.rooms++;
+    }
+    for (const a of (tables.assets || [])) {
+      await query.run(`
+        INSERT INTO assets (id, asset_code, name, asset_type, brand_model, serial_number, room_id, room_name, condition, purchase_year, notes, is_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET name = excluded.name, asset_code = excluded.asset_code, condition = excluded.condition, room_id = excluded.room_id, room_name = excluded.room_name
+      `, [a.id, a.asset_code, a.name, a.asset_type || 'PC / Laptop', a.brand_model || null, a.serial_number || null, a.room_id || null, a.room_name || null, a.condition || 'baik', a.purchase_year || null, a.notes || null, a.is_active ?? 1]);
+      counts.assets++;
+    }
+    for (const t of (tables.tickets || [])) {
+      await query.run(`
+        INSERT INTO tickets (id, ticket_no, room_id, room_name, category_id, category_name, asset_id, asset_name, reporter_name, reporter_phone, reporter_email, reporter_role, title, description, photo_url, priority, channel, status, assigned_to, assigned_to_name, resolution_notes, improvement_suggestion, proof_photo_url, satisfaction_rating, satisfaction_feedback, created_at, updated_at, resolved_at, closed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET status = excluded.status, resolution_notes = excluded.resolution_notes, improvement_suggestion = excluded.improvement_suggestion, proof_photo_url = excluded.proof_photo_url
+      `, [t.id, t.ticket_no, t.room_id || null, t.room_name, t.category_id || null, t.category_name, t.asset_id || null, t.asset_name || null, t.reporter_name, t.reporter_phone, t.reporter_email || null, t.reporter_role || 'Staff Ruangan', t.title, t.description, t.photo_url || null, t.priority || 'medium', t.channel || 'web_qr', t.status || 'open', t.assigned_to || null, t.assigned_to_name || null, t.resolution_notes || null, t.improvement_suggestion || null, t.proof_photo_url || null, t.satisfaction_rating || null, t.satisfaction_feedback || null, t.created_at, t.updated_at || t.created_at, t.resolved_at || null, t.closed_at || null]);
+      counts.tickets++;
+    }
+    res.json({ ok: true, restored: counts });
+  } catch (err) {
+    res.status(500).json({ error: 'Gagal memulihkan backup: ' + err.message });
+  }
+});
+
 module.exports = router;
 
