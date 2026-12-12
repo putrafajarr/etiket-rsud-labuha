@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   assigned_to INTEGER REFERENCES users(id),
   assigned_to_name VARCHAR(150),
   assigned_at TIMESTAMP WITH TIME ZONE,
+  collaborators JSONB DEFAULT '[]'::jsonb,
   target_response_time TIMESTAMP WITH TIME ZONE,
   actual_response_time TIMESTAMP WITH TIME ZONE,
   target_resolve_time TIMESTAMP WITH TIME ZONE,

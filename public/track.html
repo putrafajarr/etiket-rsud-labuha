@@ -199,7 +199,7 @@
     </div>
   </div>
 
-  <script src="/js/supabase-client.js?v=4.15"></script>
+  <script src="/js/supabase-client.js?v=4.16"></script>
   <script>
     let currentTicket = null;
     let selectedRating = 0;
@@ -248,7 +248,12 @@
       document.getElementById('dispRoom').textContent = ticket.room_name;
       document.getElementById('dispCategory').textContent = ticket.category_name;
       document.getElementById('dispReporter').textContent = ticket.reporter_name;
-      document.getElementById('dispTech').textContent = ticket.assigned_to_name || 'Menunggu Penugasan';
+      const teamList = (typeof window.getTicketTeamMembers === 'function')
+        ? window.getTicketTeamMembers(ticket)
+        : [];
+      document.getElementById('dispTech').textContent = teamList.length > 1
+        ? `Tim IT (${teamList.length}): ${teamList.map(c => c.name).join(', ')}`
+        : (ticket.assigned_to_name || 'Menunggu Penugasan');
       document.getElementById('dispTitle').textContent = ticket.title;
       document.getElementById('dispDesc').textContent = ticket.description;
 

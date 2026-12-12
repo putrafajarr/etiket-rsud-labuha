@@ -507,8 +507,67 @@
     return jsonResponse({ ok: true }, 200);
   }
 
-  const TICKET_DIGEST_COLS = 'id,status,assigned_to,assigned_to_name,priority,updated_at,title,created_at';
-  const TICKET_SUMMARY_COLS = 'id,ticket_no,room_id,room_name,category_id,category_name,asset_id,asset_name,reporter_name,reporter_phone,reporter_email,reporter_role,title,description,priority,channel,status,assigned_to,assigned_to_name,assigned_at,target_response_time,actual_response_time,target_resolve_time,actual_resolve_time,sla_status,pending_reason,pending_started_at,paused_minutes,resolution_notes,improvement_suggestion,wa_sent_at,satisfaction_rating,satisfaction_feedback,created_at,updated_at,resolved_at,closed_at';
+  function parseTicketCollaborators(ticket) {
+    let list = [];
+    const raw = ticket && ticket.collaborators;
+    if (Array.isArray(raw)) {
+      list = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {}
+    }
+    const seen = new Set();
+    const out = [];
+    list.forEach(item => {
+      if (!item) return;
+      const uid = Number(item.id || item.user_id || 0);
+      const uname = String(item.name || '').trim();
+      if (!uid || seen.has(uid)) return;
+      seen.add(uid);
+      out.push({
+        id: uid,
+        name: uname || 'Teknisi IT',
+        role: item.role === 'lead' ? 'lead' : 'member',
+        joined_at: item.joined_at || null
+      });
+    });
+    if (ticket && ticket.assigned_to && !seen.has(Number(ticket.assigned_to))) {
+      const leadName = String(ticket.assigned_to_name || ticket.tech_name || 'Teknisi IT').split(',')[0].trim();
+      out.unshift({
+        id: Number(ticket.assigned_to),
+        name: leadName,
+        role: 'lead',
+        joined_at: ticket.assigned_at || ticket.created_at || null
+      });
+    }
+    if (out.length > 0 && !out.some(c => c.role === 'lead')) {
+      out[0].role = 'lead';
+    }
+    return out;
+  }
+
+  function isUserInTicketTeam(ticket, user) {
+    if (!ticket || !user) return false;
+    const uid = Number(user.id || 0);
+    if (uid && Number(ticket.assigned_to || 0) === uid) return true;
+    const team = parseTicketCollaborators(ticket);
+    if (uid && team.some(c => Number(c.id) === uid)) return true;
+    const uname = String(user.name || '').trim();
+    if (uname && String(ticket.assigned_to_name || '').split(',').map(s => s.trim()).includes(uname)) {
+      return true;
+    }
+    return false;
+  }
+
+  function hydrateTicketTeam(row) {
+    if (!row || typeof row !== 'object') return row;
+    return Object.assign({}, row, { collaborators: parseTicketCollaborators(row) });
+  }
+
+  const TICKET_DIGEST_COLS = 'id,status,assigned_to,assigned_to_name,collaborators,priority,updated_at,title,created_at';
+  const TICKET_SUMMARY_COLS = 'id,ticket_no,room_id,room_name,category_id,category_name,asset_id,asset_name,reporter_name,reporter_phone,reporter_email,reporter_role,title,description,priority,channel,status,assigned_to,assigned_to_name,assigned_at,collaborators,target_response_time,actual_response_time,target_resolve_time,actual_resolve_time,sla_status,pending_reason,pending_started_at,paused_minutes,resolution_notes,improvement_suggestion,wa_sent_at,satisfaction_rating,satisfaction_feedback,created_at,updated_at,resolved_at,closed_at';
 
   async function handleGetTickets(queryString) {
     const params = new URLSearchParams(queryString);
@@ -542,11 +601,10 @@
     if (priority && priority !== 'all') supaFilters.push(`priority=eq.${encodeURIComponent(priority)}`);
     if (roomId) supaFilters.push(`room_id=eq.${encodeURIComponent(roomId)}`);
     if (categoryId) supaFilters.push(`category_id=eq.${encodeURIComponent(categoryId)}`);
-    if (techId) supaFilters.push(`assigned_to=eq.${encodeURIComponent(techId)}`);
 
     if (digestMode) {
       const rows = await supabaseRequestAllPages(`/tickets?${supaFilters.join('&')}`);
-      return jsonResponse(sortTicketsDateDesc(rows), 200);
+      return jsonResponse(sortTicketsDateDesc((rows || []).map(hydrateTicketTeam)), 200);
     }
 
     let rows;
@@ -558,16 +616,21 @@
       ]);
       const photoIdSet = new Set((photoIdRows || []).map(r => Number(r.id)));
       const proofIdSet = new Set((proofIdRows || []).map(r => Number(r.id)));
-      rows = (summaryRows || []).map(r => Object.assign({}, r, {
+      rows = (summaryRows || []).map(r => hydrateTicketTeam(Object.assign({}, r, {
         has_photo: photoIdSet.has(Number(r.id)),
         has_proof: proofIdSet.has(Number(r.id))
-      }));
+      })));
     } else {
       const fullRows = await supabaseRequestAllPages(`/tickets?${supaFilters.join('&')}`);
-      rows = (fullRows || []).map(r => Object.assign({}, r, {
+      rows = (fullRows || []).map(r => hydrateTicketTeam(Object.assign({}, r, {
         has_photo: Boolean(r.photo_url),
         has_proof: Boolean(r.proof_photo_url)
-      }));
+      })));
+    }
+
+    if (techId) {
+      const tid = Number(techId);
+      rows = rows.filter(t => isUserInTicketTeam(t, { id: tid }));
     }
 
     if (search) {
@@ -614,7 +677,7 @@
       return jsonResponse({ error: 'Tiket tidak ditemukan. Periksa kembali nomor tiket Anda.' }, 404);
     }
 
-    const ticket = rows[0];
+    const ticket = hydrateTicketTeam(rows[0]);
     const logs = await supabaseRequest(`/ticket_logs?select=*&ticket_id=eq.${ticket.id}&order=created_at.asc`);
     return jsonResponse({ ticket, logs: logs || [] }, 200);
   }
@@ -745,6 +808,7 @@
     const { fields } = await parseRequestBody(options);
     const techId = parseInt(fields.technician_id || fields.assigned_to, 10);
     const assignedByName = (fields.assigned_by_name || 'Tim IT').trim();
+    const mode = String(fields.mode || 'replace').trim().toLowerCase();
 
     if (!techId || Number.isNaN(techId)) {
       return jsonResponse({ error: 'ID teknisi wajib dipilih' }, 400);
@@ -773,10 +837,49 @@
     const nextStatus = (ticket.status === 'in_progress' || ticket.status === 'pending')
       ? ticket.status
       : 'assigned';
+
+    let nextCollabs = [];
+    let leadId = tech.id;
+    let teamNames = tech.name;
+    let logAction = 'PENUGASAN TEKNISI';
+    let logNote = `Tiket diambil / ditugaskan kepada ${tech.name} oleh ${assignedByName}`;
+    let messageOut = 'Teknisi berhasil ditugaskan';
+
+    if (mode === 'join' || mode === 'add') {
+      nextCollabs = parseTicketCollaborators(ticket);
+      const alreadyIn = nextCollabs.some(c => Number(c.id) === Number(tech.id));
+      if (!alreadyIn) {
+        nextCollabs.push({
+          id: Number(tech.id),
+          name: tech.name,
+          role: nextCollabs.length === 0 ? 'lead' : 'member',
+          joined_at: nowIso
+        });
+      }
+      const lead = nextCollabs.find(c => c.role === 'lead') || nextCollabs[0];
+      leadId = Number(lead.id);
+      teamNames = nextCollabs.map(c => c.name).join(', ');
+      logAction = mode === 'join' ? 'GABUNG KERJA SAMA TIM' : 'TAMBAH REKAN TIM';
+      logNote = alreadyIn
+        ? `${tech.name} sudah tergabung dalam tim penanganan`
+        : (mode === 'join'
+          ? `${tech.name} bergabung bekerja sama menangani tiket (${teamNames})`
+          : `${assignedByName} menambahkan ${tech.name} untuk kerja sama tim (${teamNames})`);
+      messageOut = alreadyIn ? 'Teknisi sudah tergabung di tim' : `${tech.name} bergabung dalam tim penanganan`;
+    } else {
+      nextCollabs = [{
+        id: Number(tech.id),
+        name: tech.name,
+        role: 'lead',
+        joined_at: nowIso
+      }];
+    }
+
     const patchData = {
-      assigned_to: tech.id,
-      assigned_to_name: tech.name,
-      assigned_at: nowIso,
+      assigned_to: leadId,
+      assigned_to_name: teamNames,
+      assigned_at: ticket.assigned_at || nowIso,
+      collaborators: nextCollabs,
       status: nextStatus,
       actual_response_time: ticket.actual_response_time || nowIso,
       updated_at: nowIso
@@ -787,16 +890,73 @@
       headers: { Prefer: 'return=representation' },
       body: patchData
     });
-    const updatedTicket = Array.isArray(updated) ? updated[0] : updated;
+    const updatedTicket = hydrateTicketTeam(Array.isArray(updated) ? updated[0] : updated);
+
+    await insertTicketLog(ticketId, assignedByName, logAction, logNote);
+
+    return jsonResponse({ success: true, message: messageOut, ticket: updatedTicket }, 200);
+  }
+
+  async function handleRemoveTicketCollaborator(ticketId, userId, options) {
+    const { fields } = await parseRequestBody(options);
+    const removedBy = (fields.removed_by_name || 'Tim IT').trim();
+    const targetUid = parseInt(userId, 10);
+    if (!targetUid || Number.isNaN(targetUid)) {
+      return jsonResponse({ error: 'ID teknisi tidak valid' }, 400);
+    }
+
+    const [ticketRows, usersRpc] = await Promise.all([
+      supabaseRequest(`/tickets?select=${TICKET_SUMMARY_COLS}&id=eq.${ticketId}&limit=1`),
+      callSupabaseRpc('etiket_list_users', { p_token: getSessionToken(options), p_only_tech: false })
+    ]);
+    if (!usersRpc || !usersRpc.ok) {
+      return jsonResponse({ error: 'Sesi login tidak valid, silakan login ulang.', code: 'SESSION_EXPIRED' }, 401);
+    }
+    if (!ticketRows || ticketRows.length === 0) {
+      return jsonResponse({ error: 'Tiket tidak ditemukan' }, 404);
+    }
+    const ticket = ticketRows[0];
+    if (ticket.status === 'resolved' || ticket.status === 'closed') {
+      return jsonResponse({ error: 'Tiket yang sudah selesai dikunci permanen.' }, 400);
+    }
+
+    const collabs = parseTicketCollaborators(ticket);
+    const targetMember = collabs.find(c => Number(c.id) === targetUid);
+    if (!targetMember) {
+      return jsonResponse({ error: 'Petugas tersebut tidak berada dalam tim tiket ini' }, 404);
+    }
+    if (collabs.length <= 1) {
+      return jsonResponse({ error: 'Minimal harus ada 1 petugas penanggung jawab. Gunakan Disposisi untuk mengalihkan ke petugas lain.' }, 400);
+    }
+
+    const nextCollabs = collabs.filter(c => Number(c.id) !== targetUid);
+    if (!nextCollabs.some(c => c.role === 'lead')) {
+      nextCollabs[0].role = 'lead';
+    }
+    const lead = nextCollabs.find(c => c.role === 'lead') || nextCollabs[0];
+    const teamNames = nextCollabs.map(c => c.name).join(', ');
+    const nowIso = new Date().toISOString();
+
+    const updated = await supabaseRequest(`/tickets?id=eq.${ticketId}&select=${TICKET_SUMMARY_COLS}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: {
+        assigned_to: Number(lead.id),
+        assigned_to_name: teamNames,
+        collaborators: nextCollabs,
+        updated_at: nowIso
+      }
+    });
+    const updatedTicket = hydrateTicketTeam(Array.isArray(updated) ? updated[0] : updated);
 
     await insertTicketLog(
       ticketId,
-      assignedByName,
-      'PENUGASAN TEKNISI',
-      `Tiket diambil / ditugaskan kepada ${tech.name} oleh ${assignedByName}`
+      removedBy,
+      'PERUBAHAN TIM TIKET',
+      `${targetMember.name} dilepas / keluar dari tim kerja sama (tim tersisa: ${teamNames})`
     );
 
-    return jsonResponse({ success: true, message: 'Teknisi berhasil ditugaskan', ticket: updatedTicket }, 200);
+    return jsonResponse({ success: true, message: `${targetMember.name} dilepas dari tim tiket`, ticket: updatedTicket }, 200);
   }
 
   async function handleRecordTicketWaLog(ticketId, options) {
@@ -821,7 +981,7 @@
         updated_at: nowIso
       }
     });
-    const updatedTicket = Array.isArray(updated) ? updated[0] : updated;
+    const updatedTicket = hydrateTicketTeam(Array.isArray(updated) ? updated[0] : updated);
 
     await insertTicketLog(
       ticketId,
@@ -923,7 +1083,7 @@
       headers: { Prefer: 'return=representation' },
       body: patchData
     });
-    const updatedTicket = Array.isArray(updated) ? updated[0] : updated;
+    const updatedTicket = hydrateTicketTeam(Array.isArray(updated) ? updated[0] : updated);
 
     const isDraft = fields.is_draft === '1' || fields.is_draft === true;
     if (!isDraft) {
@@ -968,7 +1128,7 @@
       `Memberikan rating ${rating} Bintang: "${feedback || 'Tanpa komentar'}"`
     );
 
-    const updatedTicket = Array.isArray(updated) ? updated[0] : updated;
+    const updatedTicket = hydrateTicketTeam(Array.isArray(updated) ? updated[0] : updated);
     return jsonResponse({ success: true, message: 'Terima kasih atas penilaian kepuasan Anda', ticket: updatedTicket }, 200);
   }
 
@@ -1181,13 +1341,18 @@
     }
     const list = rpc.users || [];
     if (withTicketCounts) {
-      const tickets = await supabaseRequestAllPages('/tickets?select=id,assigned_to,status').catch(() => []);
+      const tickets = await supabaseRequestAllPages('/tickets?select=id,assigned_to,collaborators,status').catch(() => []);
       const counts = {};
       (tickets || []).forEach(t => {
-        if (!t.assigned_to) return;
-        if (!counts[t.assigned_to]) counts[t.assigned_to] = { active: 0, resolved: 0 };
-        if (t.status === 'resolved' || t.status === 'closed') counts[t.assigned_to].resolved++;
-        else counts[t.assigned_to].active++;
+        const uidSet = new Set();
+        if (t.assigned_to) uidSet.add(Number(t.assigned_to));
+        parseTicketCollaborators(t).forEach(c => uidSet.add(Number(c.id)));
+        const isDone = t.status === 'resolved' || t.status === 'closed';
+        uidSet.forEach(uid => {
+          if (!counts[uid]) counts[uid] = { active: 0, resolved: 0 };
+          if (isDone) counts[uid].resolved++;
+          else counts[uid].active++;
+        });
       });
       return jsonResponse(
         list.map(u => Object.assign({}, u, {
@@ -1459,6 +1624,10 @@
       }
       if (method === 'PATCH' && /^\/api\/tickets\/\d+\/assign$/.test(pathname)) {
         return await handleAssignTicket(pathname.split('/')[3], options);
+      }
+      if (method === 'DELETE' && /^\/api\/tickets\/\d+\/collaborators\/\d+$/.test(pathname)) {
+        const parts = pathname.split('/');
+        return await handleRemoveTicketCollaborator(parts[3], parts[5], options);
       }
       if (method === 'POST' && /^\/api\/tickets\/\d+\/wa-log$/.test(pathname)) {
         return await handleRecordTicketWaLog(pathname.split('/')[3], options);
@@ -1835,6 +2004,8 @@
   global.imageUrlToDataUrl = imageUrlToDataUrl;
   global.getEtiketSessionToken = getSessionToken;
   global.setEtiketSessionToken = setSessionToken;
+  global.getTicketTeamMembers = parseTicketCollaborators;
+  global.isUserInTicketTeam = isUserInTicketTeam;
   global.generateQrDataUrl = generateQrDataUrl;
   global.buildRoomStickerPrintHtml = buildRoomStickerPrintHtml;
   global.printRoomStickersHtml = printRoomStickersHtml;

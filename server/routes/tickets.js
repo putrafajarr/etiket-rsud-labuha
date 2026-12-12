@@ -25,6 +25,54 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 } // 10MB
 });
 
+// Helper to normalize team collaborators JSON array on a ticket
+function parseTicketCollaborators(ticket) {
+  let list = [];
+  const raw = ticket && ticket.collaborators;
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch { }
+  }
+  const seen = new Set();
+  const normalized = [];
+  list.forEach(item => {
+    if (!item) return;
+    const uid = Number(item.id || item.user_id || 0);
+    const uname = String(item.name || '').trim();
+    if (!uid || seen.has(uid)) return;
+    seen.add(uid);
+    normalized.push({
+      id: uid,
+      name: uname || 'Teknisi IT',
+      role: item.role === 'lead' ? 'lead' : 'member',
+      joined_at: item.joined_at || null
+    });
+  });
+  if (ticket && ticket.assigned_to && !seen.has(Number(ticket.assigned_to))) {
+    const primaryName = String(ticket.assigned_to_name || ticket.tech_name || 'Teknisi IT').split(',')[0].trim();
+    normalized.unshift({
+      id: Number(ticket.assigned_to),
+      name: primaryName,
+      role: 'lead',
+      joined_at: ticket.assigned_at || ticket.created_at || null
+    });
+  }
+  if (normalized.length > 0 && !normalized.some(c => c.role === 'lead')) {
+    normalized[0].role = 'lead';
+  }
+  return normalized;
+}
+
+function hydrateTicketTeam(row) {
+  if (!row || typeof row !== 'object') return row;
+  const collaborators = parseTicketCollaborators(row);
+  return Object.assign({}, row, { collaborators });
+}
+
 // Helper to generate ticket number: TKT-202611-0001 (uses max existing sequence to avoid collisions after deletes)
 async function generateTicketNumber() {
   const now = new Date();
@@ -70,14 +118,14 @@ router.get('/', async (req, res) => {
       CASE WHEN t.proof_photo_url IS NOT NULL AND t.proof_photo_url != '' THEN 1 ELSE 0 END as has_proof
     `;
     if (digest === '1') {
-      selectCols = 't.id, t.status, t.assigned_to, t.assigned_to_name, t.priority, t.updated_at, t.title, t.created_at';
+      selectCols = 't.id, t.status, t.assigned_to, t.assigned_to_name, t.collaborators, t.priority, t.updated_at, t.title, t.created_at';
     } else if (summary === '1') {
       selectCols = `
         t.id, t.ticket_no, t.room_id, t.room_name, t.category_id, t.category_name,
         t.asset_id, t.asset_name,
         t.reporter_name, t.reporter_phone, t.reporter_email, t.reporter_role,
         t.title, t.description, t.priority, t.channel, t.status,
-        t.assigned_to, t.assigned_to_name, t.assigned_at,
+        t.assigned_to, t.assigned_to_name, t.assigned_at, t.collaborators,
         t.target_response_time, t.actual_response_time, t.target_resolve_time, t.actual_resolve_time,
         t.sla_status, t.pending_reason, t.pending_started_at, t.paused_minutes,
         t.resolution_notes, t.improvement_suggestion,
@@ -113,10 +161,6 @@ router.get('/', async (req, res) => {
       sql += ' AND t.category_id = ?';
       params.push(categoryId);
     }
-    if (techId) {
-      sql += ' AND t.assigned_to = ?';
-      params.push(techId);
-    }
     if (search) {
       sql += ' AND (t.ticket_no LIKE ? OR t.title LIKE ? OR t.reporter_name LIKE ? OR t.room_name LIKE ?)';
       const s = `%${search}%`;
@@ -125,7 +169,15 @@ router.get('/', async (req, res) => {
 
     sql += ' ORDER BY t.created_at DESC, t.id DESC';
 
-    const tickets = await query.all(sql, params);
+    const rawTickets = await query.all(sql, params);
+    let tickets = (rawTickets || []).map(hydrateTicketTeam);
+    if (techId) {
+      const targetTid = Number(techId);
+      tickets = tickets.filter(t =>
+        Number(t.assigned_to) === targetTid ||
+        (Array.isArray(t.collaborators) && t.collaborators.some(c => Number(c.id) === targetTid))
+      );
+    }
     res.json(tickets);
   } catch (err) {
     console.error('Fetch tickets error:', err);
@@ -154,13 +206,13 @@ router.get('/latest-alert', async (req, res) => {
     }
 
     const recentTickets = await query.all(`
-      SELECT id, ticket_no, room_name, category_name, reporter_name, reporter_phone, title, priority, status, assigned_to, assigned_to_name, updated_at, created_at
+      SELECT id, ticket_no, room_name, category_name, reporter_name, reporter_phone, title, priority, status, assigned_to, assigned_to_name, collaborators, updated_at, created_at
       FROM tickets
       ORDER BY updated_at DESC, id DESC
       LIMIT 30
     `);
 
-    res.json({ latestId, openCount, newTickets, recentTickets });
+    res.json({ latestId, openCount, newTickets, recentTickets: (recentTickets || []).map(hydrateTicketTeam) });
   } catch (err) {
     console.error('Latest alert error:', err);
     res.status(500).json({ error: 'Gagal memeriksa alert tiket' });
@@ -199,7 +251,7 @@ router.get('/:identifier', async (req, res) => {
       SELECT * FROM ticket_logs WHERE ticket_id = ? ORDER BY created_at ASC
     `, [ticket.id]);
 
-    res.json({ ticket, logs });
+    res.json({ ticket: hydrateTicketTeam(ticket), logs });
   } catch (err) {
     console.error('Detail ticket error:', err);
     res.status(500).json({ error: 'Gagal mengambil detail tiket' });
@@ -288,11 +340,11 @@ router.post('/', upload.single('photo'), async (req, res) => {
   }
 });
 
-// PATCH assign technician to ticket
+// PATCH assign technician to ticket (supports mode: 'replace' | 'join' | 'add')
 router.patch('/:id/assign', async (req, res) => {
   try {
     const { id } = req.params;
-    const { technician_id, assigned_by_name = 'Helpdesk IT' } = req.body;
+    const { technician_id, assigned_by_name = 'Helpdesk IT', mode = 'replace' } = req.body;
 
     if (!technician_id) {
       return res.status(400).json({ error: 'ID teknisi wajib disertakan' });
@@ -317,26 +369,114 @@ router.patch('/:id/assign', async (req, res) => {
       ? currentTicket.status
       : 'assigned';
 
-    await query.run(`
-      UPDATE tickets 
-      SET assigned_to = ?, assigned_to_name = ?, assigned_at = ?, status = ?, actual_response_time = COALESCE(actual_response_time, ?), updated_at = ?
-      WHERE id = ?
-    `, [tech.id, tech.name, now, nextStatus, now, now, id]);
+    let nextCollabs = [];
+    let actionLabel = 'PENUGASAN TEKNISI';
+    let logNote = `Tiket diambil / ditugaskan kepada teknisi: ${tech.name}`;
+    let messageOut = 'Teknisi berhasil ditugaskan';
 
-    // Log action
+    if (mode === 'join' || mode === 'add') {
+      nextCollabs = parseTicketCollaborators(currentTicket);
+      const alreadyIn = nextCollabs.some(c => Number(c.id) === Number(tech.id));
+      if (!alreadyIn) {
+        nextCollabs.push({
+          id: Number(tech.id),
+          name: tech.name,
+          role: nextCollabs.length === 0 ? 'lead' : 'member',
+          joined_at: now
+        });
+      }
+      const lead = nextCollabs.find(c => c.role === 'lead') || nextCollabs[0];
+      const teamNames = nextCollabs.map(c => c.name).join(', ');
+      actionLabel = mode === 'join' ? 'GABUNG KERJA SAMA TIM' : 'TAMBAH REKAN TIM';
+      logNote = alreadyIn
+        ? `${tech.name} sudah tergabung dalam tim penanganan tiket`
+        : (mode === 'join'
+          ? `${tech.name} bergabung bekerja sama menangani tiket bersama tim (${teamNames})`
+          : `${assigned_by_name} menambahkan ${tech.name} untuk kerja sama tim (${teamNames})`);
+      messageOut = alreadyIn ? 'Teknisi sudah tergabung di tim' : `${tech.name} bergabung dalam tim penanganan`;
+
+      await query.run(`
+        UPDATE tickets
+        SET assigned_to = ?, assigned_to_name = ?, assigned_at = COALESCE(assigned_at, ?), collaborators = ?, status = ?, actual_response_time = COALESCE(actual_response_time, ?), updated_at = ?
+        WHERE id = ?
+      `, [lead.id, teamNames, now, JSON.stringify(nextCollabs), nextStatus, now, now, id]);
+    } else {
+      nextCollabs = [{
+        id: Number(tech.id),
+        name: tech.name,
+        role: 'lead',
+        joined_at: now
+      }];
+      await query.run(`
+        UPDATE tickets 
+        SET assigned_to = ?, assigned_to_name = ?, assigned_at = ?, collaborators = ?, status = ?, actual_response_time = COALESCE(actual_response_time, ?), updated_at = ?
+        WHERE id = ?
+      `, [tech.id, tech.name, now, JSON.stringify(nextCollabs), nextStatus, now, now, id]);
+    }
+
     await query.run(`
       INSERT INTO ticket_logs (ticket_id, user_name, action, notes)
-      VALUES (?, ?, 'PENUGASAN TEKNISI', ?)
-    `, [id, assigned_by_name, `Tiket diambil / ditugaskan kepada teknisi: ${tech.name}`]);
+      VALUES (?, ?, ?, ?)
+    `, [id, assigned_by_name, actionLabel, logNote]);
 
-    const updatedTicket = await query.get('SELECT * FROM tickets WHERE id = ?', [id]);
+    const updatedTicket = hydrateTicketTeam(await query.get('SELECT * FROM tickets WHERE id = ?', [id]));
     const io = req.app.get('io');
     NotificationManager.notifyTicketAssigned(updatedTicket, tech, io).catch(e => console.error(e));
 
-    res.json({ message: 'Teknisi berhasil ditugaskan', ticket: updatedTicket });
+    res.json({ message: messageOut, ticket: updatedTicket });
   } catch (err) {
     console.error('Assign tech error:', err);
-    res.status(500).json({ error: 'Gagal menugaskan teknisi' });
+    res.status(500).json({ error: 'Gagal menugaskan / bergabung ke tim teknisi' });
+  }
+});
+
+// DELETE remove a collaborator from ticket team
+router.delete('/:id/collaborators/:userId', async (req, res) => {
+  try {
+    const { id, userId } = req.params;
+    const removedBy = (req.body && req.body.removed_by_name) || req.query.removed_by_name || 'Tim IT';
+    const currentTicket = await query.get('SELECT * FROM tickets WHERE id = ?', [id]);
+    if (!currentTicket) {
+      return res.status(404).json({ error: 'Tiket tidak ditemukan' });
+    }
+    if (currentTicket.status === 'resolved' || currentTicket.status === 'closed') {
+      return res.status(400).json({ error: 'Tiket yang sudah selesai dikunci permanen.' });
+    }
+
+    const collabs = parseTicketCollaborators(currentTicket);
+    const targetId = Number(userId);
+    const removed = collabs.find(c => Number(c.id) === targetId);
+    if (!removed) {
+      return res.status(404).json({ error: 'Petugas tersebut tidak berada dalam tim tiket ini' });
+    }
+    if (collabs.length <= 1) {
+      return res.status(400).json({ error: 'Minimal harus ada 1 petugas penanggung jawab. Gunakan menu Disposisi untuk mengalihkan ke petugas lain.' });
+    }
+
+    const nextCollabs = collabs.filter(c => Number(c.id) !== targetId);
+    if (!nextCollabs.some(c => c.role === 'lead')) {
+      nextCollabs[0].role = 'lead';
+    }
+    const lead = nextCollabs.find(c => c.role === 'lead') || nextCollabs[0];
+    const teamNames = nextCollabs.map(c => c.name).join(', ');
+    const now = new Date().toISOString();
+
+    await query.run(`
+      UPDATE tickets
+      SET assigned_to = ?, assigned_to_name = ?, collaborators = ?, updated_at = ?
+      WHERE id = ?
+    `, [lead.id, teamNames, JSON.stringify(nextCollabs), now, id]);
+
+    await query.run(`
+      INSERT INTO ticket_logs (ticket_id, user_name, action, notes)
+      VALUES (?, ?, 'PERUBAHAN TIM TIKET', ?)
+    `, [id, removedBy, `${removed.name} dilepas / keluar dari tim kerja sama (tim tersisa: ${teamNames})`]);
+
+    const updatedTicket = hydrateTicketTeam(await query.get('SELECT * FROM tickets WHERE id = ?', [id]));
+    res.json({ message: `${removed.name} dilepas dari tim tiket`, ticket: updatedTicket });
+  } catch (err) {
+    console.error('Remove collaborator error:', err);
+    res.status(500).json({ error: 'Gagal melepas anggota tim tiket' });
   }
 });
 

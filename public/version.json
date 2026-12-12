@@ -1,7 +1,7 @@
 {
-  "version": "4.15",
-  "releasedAt": "2026-11-30T11:00:00+09:00",
-  "notes": "Keamanan RLS & Sesi Login, Foto ke Supabase Storage, Kategori & Target SLA + Jeda Pending, Inventaris Aset IT, Scan QR Dalam Aplikasi, Restore Backup, serta Edit/Hapus Tiket Koordinator.",
+  "version": "4.16",
+  "releasedAt": "2026-12-12T10:00:00+09:00",
+  "notes": "Fitur kerja sama tim IT saat ambil tiket: ajak rekan saat klaim, gabung kerja sama 1-klik di tiket rekan, tambah/lepas anggota tim, dan tampilan tim kolaborasi di Portal Teknisi & Pelacakan.",
   "minApkVersion": "1.7",
   "apkVersion": "1.7",
   "apkVersionCode": 8,

@@ -25,7 +25,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <!-- bcryptjs -->
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
-  <link rel="stylesheet" href="/css/custom.css?v=4.15">
+  <link rel="stylesheet" href="/css/custom.css?v=4.16">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
 
@@ -1294,38 +1294,75 @@
           <div id="modalResolvedSummary" class="hidden bg-white/90 border border-emerald-200 rounded-xl p-3 text-left text-xs space-y-1.5 text-slate-700"></div>
         </div>
 
-        <!-- Strict Lock Banner (Read-Only Mode for Other IT) -->
-        <div id="modalReadOnlyBanner" class="hidden p-4 bg-amber-50/80 border-2 border-amber-300 rounded-2xl text-center space-y-2 shadow-sm">
-          <div class="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center font-bold text-xl mx-auto shadow-md">
-            🔒
+        <!-- Strict Lock Banner (Read-Only Until Joining Team Collaboration) -->
+        <div id="modalReadOnlyBanner" class="hidden p-4 bg-gradient-to-br from-sky-50 via-amber-50/70 to-white border-2 border-sky-300 rounded-2xl text-center space-y-3 shadow-sm">
+          <div class="w-12 h-12 rounded-2xl bg-sky-600 text-white flex items-center justify-center font-bold text-xl mx-auto shadow-md">
+            🤝
           </div>
           <div>
-            <p class="font-bold text-xs text-amber-950">Tiket Terkunci (Mode Hanya Lihat)</p>
-            <p class="text-[11px] text-amber-800 mt-1">Tiket ini sedang ditangani oleh <b id="modalReadOnlyTechName" class="text-amber-950"></b>.<br>Anda hanya dapat melihat rincian laporan. Tindakan teknisi, perubahan status, dan tombol WhatsApp dikunci untuk Anda (hanya teknisi yang bertugas atau <b>Koordinator IT</b> yang dapat mengelolanya).</p>
+            <p class="font-bold text-xs text-slate-900">Tiket Sedang Ditangani Rekan IT</p>
+            <p class="text-[11px] text-slate-700 mt-1">
+              Sedang ditangani oleh: <b id="modalReadOnlyTechName" class="text-sky-900"></b>.
+            </p>
+            <div id="modalReadOnlyTeamChips" class="flex flex-wrap justify-center gap-1.5 mt-2"></div>
+            <p class="text-[10.5px] text-slate-500 mt-2">
+              Tombol aksi &amp; WhatsApp masih terkunci agar tidak terjadi tumpang tindih. Klik tombol di bawah jika Anda ikut kerja sama menangani tiket ini bersama rekan tim.
+            </p>
           </div>
+          <button type="button" id="btnJoinCollabTicket" onclick="joinTicketCollaboration()" class="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl shadow-md shadow-sky-600/20 inline-flex items-center justify-center space-x-2 transition active:scale-95">
+            <span>🤝 Gabung Kerja Sama Tangani Tiket Ini</span>
+          </button>
         </div>
 
-        <!-- Action Container (Visible only to Assigned Tech or Koordinator) -->
+        <!-- Action Container (Visible only to Team Members or Koordinator) -->
         <div id="modalActionContainer">
-          <!-- Disposisi / Assign Section -->
+          <!-- Disposisi / Assign / Tim Kerja Sama Section -->
           <div class="border-t pt-4 space-y-3">
             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-              1. Penanganan &amp; Disposisi Teknisi
+              1. Penanganan, Kerja Sama Tim &amp; Disposisi Teknisi
             </label>
             
-            <!-- Tombol Cepat: Ambil Tiket Ini (1 Klik Otomatis Sesuai Akun Login) -->
-            <div id="modalClaimBox" class="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-              <div>
-                <span class="font-bold text-xs text-emerald-950 block">Tangani Tiket Ini Langsung?</span>
-                <span class="text-[11px] text-emerald-700">Kunci tiket ini atas nama Anda agar rekan IT lain tahu Anda sedang bergerak.</span>
+            <!-- Tombol Cepat: Ambil Tiket Ini (+ Opsional Ajak Rekan Sekalian) -->
+            <div id="modalClaimBox" class="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2.5">
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                <div>
+                  <span class="font-bold text-xs text-emerald-950 block">Tangani Tiket Ini Langsung?</span>
+                  <span class="text-[11px] text-emerald-700">Ambil tiket atas nama Anda sendiri atau ajak rekan IT lain sekalian untuk kerja sama.</span>
+                </div>
+                <button type="button" onclick="claimTicketSelf()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition shadow-md shadow-emerald-600/20 flex items-center justify-center space-x-1.5 active:scale-95 shrink-0">
+                  <i data-lucide="check-circle" class="w-4 h-4"></i>
+                  <span>Ambil Tiket Ini</span>
+                </button>
               </div>
-              <button type="button" onclick="claimTicketSelf()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition shadow-md shadow-emerald-600/20 flex items-center justify-center space-x-1.5 active:scale-95 shrink-0">
-                <i data-lucide="check-circle" class="w-4 h-4"></i>
-                <span>Ambil Tiket Ini</span>
-              </button>
+              <div class="pt-2 border-t border-emerald-200/80 flex flex-col sm:flex-row sm:items-center gap-2">
+                <label for="modalClaimCollabSelect" class="text-[11px] font-semibold text-emerald-900 shrink-0">🤝 Sekalian ajak rekan kerja sama (opsional):</label>
+                <select id="modalClaimCollabSelect" class="flex-1 text-xs p-2 border border-emerald-200 rounded-xl bg-white font-medium text-slate-700">
+                  <option value="">-- Sendiri dulu (bisa tambah rekan nanti) --</option>
+                </select>
+              </div>
             </div>
 
-            <!-- Opsi Disposisi ke Petugas Lain (Untuk Koordinator / Pendelegasian) -->
+            <!-- Panel Kerja Sama Tim Aktif (Tampil saat tiket sudah memiliki penanggung jawab) -->
+            <div id="modalCollabTeamSection" class="hidden p-3 bg-sky-50/70 border border-sky-200 rounded-xl space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span class="font-bold text-xs text-sky-950 flex items-center gap-1.5">
+                  <span>🤝</span>
+                  <span>Tim Penanganan &amp; Kerja Sama IT</span>
+                </span>
+                <span id="modalTeamCountBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200">1 Petugas</span>
+              </div>
+              <div id="modalTeamMemberChips" class="flex flex-wrap gap-1.5"></div>
+              <div class="flex flex-col sm:flex-row gap-2 pt-1">
+                <select id="modalCollabTechSelect" class="flex-1 text-xs p-2 border border-sky-200 rounded-xl bg-white font-medium text-slate-700">
+                  <option value="">-- Pilih rekan IT untuk kerja sama --</option>
+                </select>
+                <button type="button" onclick="addTicketCollaborator()" class="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl transition shadow-sm flex items-center justify-center space-x-1 active:scale-95 shrink-0">
+                  <span>🤝 + Tambah Rekan</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Opsi Disposisi / Alih Penanggung Jawab Penuh -->
             <div class="pt-1">
               <span id="modalDelegateLabel" class="text-[11px] font-semibold text-slate-500 mb-1 block">Atau Disposisikan ke Petugas Lain:</span>
               <div class="flex flex-col sm:flex-row gap-2">
@@ -1970,12 +2007,12 @@
     </div>
   </div>
 
-  <script src="/js/qrcode.min.js?v=4.15"></script>
-  <script src="/js/jsqr.min.js?v=4.15"></script>
-  <script src="/js/bcrypt.min.js?v=4.15"></script>
-  <script src="/js/supabase-client.js?v=4.15"></script>
-  <script src="/js/sound.js?v=4.15"></script>
-  <script src="/js/app.js?v=4.15"></script>
+  <script src="/js/qrcode.min.js?v=4.16"></script>
+  <script src="/js/jsqr.min.js?v=4.16"></script>
+  <script src="/js/bcrypt.min.js?v=4.16"></script>
+  <script src="/js/supabase-client.js?v=4.16"></script>
+  <script src="/js/sound.js?v=4.16"></script>
+  <script src="/js/app.js?v=4.16"></script>
 </body>
 </html>
 

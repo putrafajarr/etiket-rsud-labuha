@@ -157,6 +157,7 @@ async function initDb() {
         ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS paused_minutes INTEGER DEFAULT 0;
         ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS asset_id INTEGER;
         ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS asset_name VARCHAR(200);
+        ALTER TABLE public.tickets ADD COLUMN IF NOT EXISTS collaborators JSONB DEFAULT '[]'::jsonb;
       `);
     } else {
       await query.exec(`
@@ -196,6 +197,9 @@ async function initDb() {
       }
       if (!names.has('asset_name')) {
         await query.run('ALTER TABLE tickets ADD COLUMN asset_name TEXT');
+      }
+      if (!names.has('collaborators')) {
+        await query.run("ALTER TABLE tickets ADD COLUMN collaborators TEXT DEFAULT '[]'");
       }
     }
   } catch (err) {

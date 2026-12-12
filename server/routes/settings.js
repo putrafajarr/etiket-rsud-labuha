@@ -197,11 +197,14 @@ router.post('/restore', async (req, res) => {
       counts.assets++;
     }
     for (const t of (tables.tickets || [])) {
+      const collabsVal = Array.isArray(t.collaborators)
+        ? JSON.stringify(t.collaborators)
+        : (typeof t.collaborators === 'string' && t.collaborators.trim() ? t.collaborators : '[]');
       await query.run(`
-        INSERT INTO tickets (id, ticket_no, room_id, room_name, category_id, category_name, asset_id, asset_name, reporter_name, reporter_phone, reporter_email, reporter_role, title, description, photo_url, priority, channel, status, assigned_to, assigned_to_name, resolution_notes, improvement_suggestion, proof_photo_url, satisfaction_rating, satisfaction_feedback, created_at, updated_at, resolved_at, closed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET status = excluded.status, resolution_notes = excluded.resolution_notes, improvement_suggestion = excluded.improvement_suggestion, proof_photo_url = excluded.proof_photo_url
-      `, [t.id, t.ticket_no, t.room_id || null, t.room_name, t.category_id || null, t.category_name, t.asset_id || null, t.asset_name || null, t.reporter_name, t.reporter_phone, t.reporter_email || null, t.reporter_role || 'Staff Ruangan', t.title, t.description, t.photo_url || null, t.priority || 'medium', t.channel || 'web_qr', t.status || 'open', t.assigned_to || null, t.assigned_to_name || null, t.resolution_notes || null, t.improvement_suggestion || null, t.proof_photo_url || null, t.satisfaction_rating || null, t.satisfaction_feedback || null, t.created_at, t.updated_at || t.created_at, t.resolved_at || null, t.closed_at || null]);
+        INSERT INTO tickets (id, ticket_no, room_id, room_name, category_id, category_name, asset_id, asset_name, reporter_name, reporter_phone, reporter_email, reporter_role, title, description, photo_url, priority, channel, status, assigned_to, assigned_to_name, collaborators, resolution_notes, improvement_suggestion, proof_photo_url, satisfaction_rating, satisfaction_feedback, created_at, updated_at, resolved_at, closed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET status = excluded.status, collaborators = excluded.collaborators, assigned_to = excluded.assigned_to, assigned_to_name = excluded.assigned_to_name, resolution_notes = excluded.resolution_notes, improvement_suggestion = excluded.improvement_suggestion, proof_photo_url = excluded.proof_photo_url
+      `, [t.id, t.ticket_no, t.room_id || null, t.room_name, t.category_id || null, t.category_name, t.asset_id || null, t.asset_name || null, t.reporter_name, t.reporter_phone, t.reporter_email || null, t.reporter_role || 'Staff Ruangan', t.title, t.description, t.photo_url || null, t.priority || 'medium', t.channel || 'web_qr', t.status || 'open', t.assigned_to || null, t.assigned_to_name || null, collabsVal, t.resolution_notes || null, t.improvement_suggestion || null, t.proof_photo_url || null, t.satisfaction_rating || null, t.satisfaction_feedback || null, t.created_at, t.updated_at || t.created_at, t.resolved_at || null, t.closed_at || null]);
       counts.tickets++;
     }
     res.json({ ok: true, restored: counts });

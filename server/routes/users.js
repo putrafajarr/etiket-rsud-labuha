@@ -3,21 +3,51 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const { query } = require('../config/db');
 
-// GET all technicians / IT staff for assignment
+// GET all technicians / IT staff for assignment (counts both lead & collaborator team tickets)
 router.get('/technicians', async (req, res) => {
   try {
-    const technicians = await query.all(`
-      SELECT 
-        u.id, u.username, u.name, u.role, u.phone, u.email, u.specialization,
-        COUNT(CASE WHEN t.status IN ('assigned', 'in_progress') THEN 1 END) as active_tickets,
-        COUNT(CASE WHEN t.status IN ('resolved', 'closed') THEN 1 END) as resolved_tickets,
-        AVG(t.satisfaction_rating) as avg_rating
-      FROM users u
-      LEFT JOIN tickets t ON u.id = t.assigned_to
-      WHERE u.role IN ('teknisi', 'koordinator', 'kepala_it', 'superadmin', 'admin') AND u.is_active = 1
-      GROUP BY u.id, u.username, u.name, u.role, u.phone, u.email, u.specialization
-      ORDER BY active_tickets ASC, u.name ASC
-    `);
+    const [techRows, ticketRows] = await Promise.all([
+      query.all(`
+        SELECT id, username, name, role, phone, email, specialization
+        FROM users
+        WHERE role IN ('teknisi', 'koordinator', 'kepala_it', 'superadmin', 'admin') AND is_active = 1
+        ORDER BY name ASC
+      `),
+      query.all('SELECT id, status, assigned_to, collaborators, satisfaction_rating FROM tickets')
+    ]);
+
+    const statsByUid = {};
+    (ticketRows || []).forEach(t => {
+      const uidSet = new Set();
+      if (t.assigned_to) uidSet.add(Number(t.assigned_to));
+      let collabs = [];
+      if (Array.isArray(t.collaborators)) collabs = t.collaborators;
+      else if (typeof t.collaborators === 'string' && t.collaborators.trim()) {
+        try { const p = JSON.parse(t.collaborators); if (Array.isArray(p)) collabs = p; } catch {}
+      }
+      collabs.forEach(c => { if (c && (c.id || c.user_id)) uidSet.add(Number(c.id || c.user_id)); });
+
+      const isDone = t.status === 'resolved' || t.status === 'closed';
+      const isActive = t.status === 'assigned' || t.status === 'in_progress' || t.status === 'pending';
+      uidSet.forEach(uid => {
+        if (!statsByUid[uid]) statsByUid[uid] = { active: 0, resolved: 0, ratingSum: 0, ratingCnt: 0 };
+        if (isDone) statsByUid[uid].resolved += 1;
+        else if (isActive) statsByUid[uid].active += 1;
+        if (t.satisfaction_rating != null) {
+          statsByUid[uid].ratingSum += Number(t.satisfaction_rating) || 0;
+          statsByUid[uid].ratingCnt += 1;
+        }
+      });
+    });
+
+    const technicians = (techRows || []).map(u => {
+      const st = statsByUid[Number(u.id)] || { active: 0, resolved: 0, ratingSum: 0, ratingCnt: 0 };
+      return Object.assign({}, u, {
+        active_tickets: st.active,
+        resolved_tickets: st.resolved,
+        avg_rating: st.ratingCnt > 0 ? (st.ratingSum / st.ratingCnt) : null
+      });
+    }).sort((a, b) => (a.active_tickets - b.active_tickets) || String(a.name || '').localeCompare(String(b.name || '')));
 
     res.json(technicians);
   } catch (err) {
