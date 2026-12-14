@@ -3,8 +3,34 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const jwt = require('jsonwebtoken');
 const { query } = require('../config/db');
 const NotificationManager = require('../services/notification');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'rsud-labuha-secret-key-2026';
+
+async function resolveExpressActor(req) {
+  try {
+    const authHeader = req.headers && req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+      if (decoded && decoded.id) {
+        return { id: Number(decoded.id), role: decoded.role || 'teknisi', name: decoded.name || '' };
+      }
+    }
+  } catch { }
+  const rawId = (req.body && (req.body.assigned_by_id || req.body.removed_by_id)) || (req.query && req.query.actor_id);
+  const uid = parseInt(rawId, 10);
+  if (uid && !Number.isNaN(uid)) {
+    const u = await query.get('SELECT id, role, name FROM users WHERE id = ?', [uid]);
+    if (u) return { id: Number(u.id), role: u.role || 'teknisi', name: u.name || '' };
+  }
+  return null;
+}
+
+function isCoordinatorRoleName(role) {
+  return ['koordinator', 'kepala_it', 'superadmin'].includes(String(role || '').toLowerCase());
+}
 
 // Setup multer for photo uploads
 const uploadDir = path.join(__dirname, '..', 'uploads');
@@ -340,11 +366,16 @@ router.post('/', upload.single('photo'), async (req, res) => {
   }
 });
 
-// PATCH assign technician to ticket (supports mode: 'replace' | 'join' | 'add')
+// PATCH assign technician to ticket (supports mode: 'replace' | 'add'; self-join is disabled)
 router.patch('/:id/assign', async (req, res) => {
   try {
     const { id } = req.params;
     const { technician_id, assigned_by_name = 'Helpdesk IT', mode = 'replace' } = req.body;
+    const cleanMode = String(mode || 'replace').trim().toLowerCase();
+
+    if (cleanMode === 'join') {
+      return res.status(403).json({ error: 'Rekan IT tidak dapat bergabung sendiri. Hanya pengambil utama tiket atau Koordinator IT yang berhak mengajak kerja sama.' });
+    }
 
     if (!technician_id) {
       return res.status(400).json({ error: 'ID teknisi wajib disertakan' });
@@ -357,6 +388,14 @@ router.patch('/:id/assign', async (req, res) => {
 
     if (currentTicket.status === 'resolved' || currentTicket.status === 'closed') {
       return res.status(400).json({ error: 'Tiket ini telah selesai dikerjakan dan dikunci secara permanen. Tidak dapat diubah atau diotak-atik lagi.' });
+    }
+
+    const actor = await resolveExpressActor(req);
+    if (currentTicket.assigned_to && actor) {
+      const isLead = Number(currentTicket.assigned_to) === Number(actor.id);
+      if (!isLead && !isCoordinatorRoleName(actor.role)) {
+        return res.status(403).json({ error: 'Hanya pengambil utama tiket atau Koordinator IT yang berhak mengatur rekan kerja sama atau mengalihkan tiket.' });
+      }
     }
 
     const tech = await query.get('SELECT id, name, phone, email FROM users WHERE id = ?', [technician_id]);
@@ -374,7 +413,7 @@ router.patch('/:id/assign', async (req, res) => {
     let logNote = `Tiket diambil / ditugaskan kepada teknisi: ${tech.name}`;
     let messageOut = 'Teknisi berhasil ditugaskan';
 
-    if (mode === 'join' || mode === 'add') {
+    if (cleanMode === 'add') {
       nextCollabs = parseTicketCollaborators(currentTicket);
       const alreadyIn = nextCollabs.some(c => Number(c.id) === Number(tech.id));
       if (!alreadyIn) {
@@ -387,13 +426,11 @@ router.patch('/:id/assign', async (req, res) => {
       }
       const lead = nextCollabs.find(c => c.role === 'lead') || nextCollabs[0];
       const teamNames = nextCollabs.map(c => c.name).join(', ');
-      actionLabel = mode === 'join' ? 'GABUNG KERJA SAMA TIM' : 'TAMBAH REKAN TIM';
+      actionLabel = 'TAMBAH REKAN TIM';
       logNote = alreadyIn
         ? `${tech.name} sudah tergabung dalam tim penanganan tiket`
-        : (mode === 'join'
-          ? `${tech.name} bergabung bekerja sama menangani tiket bersama tim (${teamNames})`
-          : `${assigned_by_name} menambahkan ${tech.name} untuk kerja sama tim (${teamNames})`);
-      messageOut = alreadyIn ? 'Teknisi sudah tergabung di tim' : `${tech.name} bergabung dalam tim penanganan`;
+        : `${assigned_by_name} mengajak ${tech.name} bekerja sama menangani tiket (${teamNames})`;
+      messageOut = alreadyIn ? 'Teknisi sudah tergabung di tim' : `${tech.name} diajak bekerja sama dalam tim`;
 
       await query.run(`
         UPDATE tickets
@@ -441,6 +478,14 @@ router.delete('/:id/collaborators/:userId', async (req, res) => {
     }
     if (currentTicket.status === 'resolved' || currentTicket.status === 'closed') {
       return res.status(400).json({ error: 'Tiket yang sudah selesai dikunci permanen.' });
+    }
+
+    const actor = await resolveExpressActor(req);
+    if (actor) {
+      const isLead = Number(currentTicket.assigned_to) === Number(actor.id);
+      if (!isLead && !isCoordinatorRoleName(actor.role)) {
+        return res.status(403).json({ error: 'Hanya pengambil utama tiket atau Koordinator IT yang berhak melepas anggota tim.' });
+      }
     }
 
     const collabs = parseTicketCollaborators(currentTicket);

@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.16';
+const APP_WEB_VERSION = '4.17';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
@@ -76,6 +76,17 @@ function isUserInTicketTeam(ticket, user = activeUser) {
   if (uid && team.some(c => Number(c.id) === uid)) return true;
   const uname = String(user.name || '').trim();
   return Boolean(uname && String(ticket.assigned_to_name || '').split(',').map(s => s.trim()).includes(uname));
+}
+
+function isTicketLead(ticket, user = activeUser) {
+  const uid = Number(user?.id || 0);
+  if (!ticket || !uid) return false;
+  return Number(ticket.assigned_to || 0) === uid;
+}
+
+function canManageTicketTeam(ticket, user = activeUser) {
+  if (!ticket || !user || !ticket.assigned_to) return false;
+  return isTicketLead(ticket, user) || isCoordinatorRole(user);
 }
 
 function buildTicketTeamUiMeta(ticket) {
@@ -1223,121 +1234,121 @@ async function runRealtimeSyncCycle(forceFullMeta = false) {
     const shouldSyncMeta = forceFullMeta || !isInitialRoomsRan || !isInitialTechsRan || ticketsChangedThisCycle || (window._syncMetaCycle % 6 === 0);
     if (shouldSyncMeta) {
       const roomsRes = await smartFetch('/api/rooms');
-    if (roomsRes && roomsRes.ok) {
-      const freshRooms = await roomsRes.json();
-      if (Array.isArray(freshRooms)) {
-        const freshRoomsSig = freshRooms.map(r => `${r.id}:${r.name}:${r.code}:${r.is_active || 1}:${r.building || ''}`).join('|');
-        if (!isInitialRoomsRan) {
-          lastRoomsSignature = freshRoomsSig;
-          knownRoomIds = new Set(freshRooms.map(r => r.id));
-          allRooms = freshRooms;
-          isInitialRoomsRan = true;
-        } else if (freshRoomsSig !== lastRoomsSignature) {
-          const currentRoomIds = new Set(freshRooms.map(r => r.id));
-          const addedRooms = freshRooms.filter(r => !knownRoomIds.has(r.id));
-          const deletedRooms = (allRooms || []).filter(r => !currentRoomIds.has(r.id));
-          const modRooms = freshRooms.filter(r => {
-            const oldR = (allRooms || []).find(o => o.id === r.id);
-            return oldR && (oldR.name !== r.name || oldR.code !== r.code || oldR.building !== r.building);
-          });
-
-          if (addedRooms.length > 0) {
-            addedRooms.forEach(ar => {
-              Swal.fire({
-                toast: true,
-                position: 'top-end',
-                icon: 'success',
-                title: '🏥 Unit Baru di Supabase',
-                text: `${ar.name} (${ar.code}) berhasil disinkronkan ke aplikasi`,
-                showConfirmButton: false,
-                timer: 4000
-              });
+      if (roomsRes && roomsRes.ok) {
+        const freshRooms = await roomsRes.json();
+        if (Array.isArray(freshRooms)) {
+          const freshRoomsSig = freshRooms.map(r => `${r.id}:${r.name}:${r.code}:${r.is_active || 1}:${r.building || ''}`).join('|');
+          if (!isInitialRoomsRan) {
+            lastRoomsSignature = freshRoomsSig;
+            knownRoomIds = new Set(freshRooms.map(r => r.id));
+            allRooms = freshRooms;
+            isInitialRoomsRan = true;
+          } else if (freshRoomsSig !== lastRoomsSignature) {
+            const currentRoomIds = new Set(freshRooms.map(r => r.id));
+            const addedRooms = freshRooms.filter(r => !knownRoomIds.has(r.id));
+            const deletedRooms = (allRooms || []).filter(r => !currentRoomIds.has(r.id));
+            const modRooms = freshRooms.filter(r => {
+              const oldR = (allRooms || []).find(o => o.id === r.id);
+              return oldR && (oldR.name !== r.name || oldR.code !== r.code || oldR.building !== r.building);
             });
+
+            if (addedRooms.length > 0) {
+              addedRooms.forEach(ar => {
+                Swal.fire({
+                  toast: true,
+                  position: 'top-end',
+                  icon: 'success',
+                  title: '🏥 Unit Baru di Supabase',
+                  text: `${ar.name} (${ar.code}) berhasil disinkronkan ke aplikasi`,
+                  showConfirmButton: false,
+                  timer: 4000
+                });
+              });
+            }
+            if (modRooms.length > 0) {
+              modRooms.forEach(mr => {
+                Swal.fire({
+                  toast: true,
+                  position: 'top-end',
+                  icon: 'info',
+                  title: '🏥 Unit Diperbarui di Supabase',
+                  text: `${mr.name} (${mr.code}) telah diperbarui`,
+                  showConfirmButton: false,
+                  timer: 4000
+                });
+              });
+            }
+            if (deletedRooms.length > 0) {
+              deletedRooms.forEach(dr => {
+                Swal.fire({
+                  toast: true,
+                  position: 'top-end',
+                  icon: 'warning',
+                  title: '🗑️ Unit Dihapus di Supabase',
+                  text: `Ruangan ${dr.name} telah dihapus dari sistem`,
+                  showConfirmButton: false,
+                  timer: 4000
+                });
+              });
+            }
+
+            allRooms = freshRooms;
+            lastRoomsSignature = freshRoomsSig;
+            knownRoomIds = currentRoomIds;
+
+            // Re-populate filter dropdown
+            const filterSelect = document.getElementById('filterRoom');
+            if (filterSelect) {
+              const curVal = filterSelect.value;
+              filterSelect.innerHTML = '<option value="">Semua Ruangan RSUD</option>';
+              allRooms.forEach(r => {
+                filterSelect.innerHTML += `<option value="${r.id}" ${r.id == curVal ? 'selected' : ''}>${esc(r.name)}</option>`;
+              });
+            }
+            if (currentTab === 'rooms') loadRoomsMaster();
           }
-          if (modRooms.length > 0) {
-            modRooms.forEach(mr => {
+        }
+      }
+
+      // -------------------------------------------------------------------------
+      // 3. SINKRONISASI PETUGAS IT REAL-TIME (Tambah, Edit, Ganti Role, Beban Tiket)
+      // -------------------------------------------------------------------------
+      const techRes = await smartFetch('/api/users/technicians');
+      if (techRes && techRes.ok) {
+        const freshTechs = await techRes.json();
+        if (Array.isArray(freshTechs)) {
+          const freshTechsSig = freshTechs.map(u => `${u.id}:${u.name}:${u.role}:${u.username}:${u.active_tickets || 0}:${u.resolved_tickets || 0}:${u.is_active ?? 1}`).join('|');
+          const profileSig = freshTechs.map(u => `${u.id}:${u.name}:${u.role}:${u.username}:${u.is_active ?? 1}`).join('|');
+          if (!isInitialTechsRan) {
+            lastTechsSignature = freshTechsSig;
+            window._lastTechProfileSig = profileSig;
+            knownTechIds = new Set(freshTechs.map(u => u.id));
+            allTechnicians = freshTechs;
+            renderTechniciansViews();
+            isInitialTechsRan = true;
+          } else if (freshTechsSig !== lastTechsSignature) {
+            if (window._lastTechProfileSig && profileSig !== window._lastTechProfileSig) {
               Swal.fire({
                 toast: true,
                 position: 'top-end',
                 icon: 'info',
-                title: '🏥 Unit Diperbarui di Supabase',
-                text: `${mr.name} (${mr.code}) telah diperbarui`,
+                title: '👤 Data Petugas IT Diperbarui',
+                text: 'Perubahan akun petugas IT di Supabase telah disinkronkan',
                 showConfirmButton: false,
-                timer: 4000
+                timer: 3500
               });
-            });
-          }
-          if (deletedRooms.length > 0) {
-            deletedRooms.forEach(dr => {
-              Swal.fire({
-                toast: true,
-                position: 'top-end',
-                icon: 'warning',
-                title: '🗑️ Unit Dihapus di Supabase',
-                text: `Ruangan ${dr.name} telah dihapus dari sistem`,
-                showConfirmButton: false,
-                timer: 4000
-              });
-            });
-          }
+            }
 
-          allRooms = freshRooms;
-          lastRoomsSignature = freshRoomsSig;
-          knownRoomIds = currentRoomIds;
+            allTechnicians = freshTechs;
+            lastTechsSignature = freshTechsSig;
+            window._lastTechProfileSig = profileSig;
+            knownTechIds = new Set(freshTechs.map(u => u.id));
+            renderTechniciansViews();
 
-          // Re-populate filter dropdown
-          const filterSelect = document.getElementById('filterRoom');
-          if (filterSelect) {
-            const curVal = filterSelect.value;
-            filterSelect.innerHTML = '<option value="">Semua Ruangan RSUD</option>';
-            allRooms.forEach(r => {
-              filterSelect.innerHTML += `<option value="${r.id}" ${r.id == curVal ? 'selected' : ''}>${esc(r.name)}</option>`;
-            });
+            if (currentTab === 'users') loadUsers();
           }
-          if (currentTab === 'rooms') loadRoomsMaster();
         }
       }
-    }
-
-    // -------------------------------------------------------------------------
-    // 3. SINKRONISASI PETUGAS IT REAL-TIME (Tambah, Edit, Ganti Role, Beban Tiket)
-    // -------------------------------------------------------------------------
-    const techRes = await smartFetch('/api/users/technicians');
-    if (techRes && techRes.ok) {
-      const freshTechs = await techRes.json();
-      if (Array.isArray(freshTechs)) {
-        const freshTechsSig = freshTechs.map(u => `${u.id}:${u.name}:${u.role}:${u.username}:${u.active_tickets || 0}:${u.resolved_tickets || 0}:${u.is_active ?? 1}`).join('|');
-        const profileSig = freshTechs.map(u => `${u.id}:${u.name}:${u.role}:${u.username}:${u.is_active ?? 1}`).join('|');
-        if (!isInitialTechsRan) {
-          lastTechsSignature = freshTechsSig;
-          window._lastTechProfileSig = profileSig;
-          knownTechIds = new Set(freshTechs.map(u => u.id));
-          allTechnicians = freshTechs;
-          renderTechniciansViews();
-          isInitialTechsRan = true;
-        } else if (freshTechsSig !== lastTechsSignature) {
-          if (window._lastTechProfileSig && profileSig !== window._lastTechProfileSig) {
-            Swal.fire({
-              toast: true,
-              position: 'top-end',
-              icon: 'info',
-              title: '👤 Data Petugas IT Diperbarui',
-              text: 'Perubahan akun petugas IT di Supabase telah disinkronkan',
-              showConfirmButton: false,
-              timer: 3500
-            });
-          }
-
-          allTechnicians = freshTechs;
-          lastTechsSignature = freshTechsSig;
-          window._lastTechProfileSig = profileSig;
-          knownTechIds = new Set(freshTechs.map(u => u.id));
-          renderTechniciansViews();
-
-          if (currentTab === 'users') loadUsers();
-        }
-      }
-    }
     }
   } catch (err) {
     console.debug('[Real-Time Sync Error]:', err);
@@ -2925,6 +2936,7 @@ function renderModalTeamSection(ticket, isDone, isAssignedToMe, isCoordinator) {
   const chipsContainer = document.getElementById('modalTeamMemberChips');
   const countBadge = document.getElementById('modalTeamCountBadge');
   const roChips = document.getElementById('modalReadOnlyTeamChips');
+  const addControls = document.getElementById('modalCollabAddControls');
   const team = getTicketTeam(ticket);
 
   if (roChips) {
@@ -2937,6 +2949,7 @@ function renderModalTeamSection(ticket, isDone, isAssignedToMe, isCoordinator) {
   if (!teamSection || !chipsContainer) return;
   if (isDone || team.length === 0) {
     teamSection.classList.add('hidden');
+    if (addControls) addControls.classList.add('hidden');
     return;
   }
 
@@ -2945,23 +2958,28 @@ function renderModalTeamSection(ticket, isDone, isAssignedToMe, isCoordinator) {
     countBadge.textContent = team.length > 1 ? `🤝 ${team.length} Petugas Tim` : '1 Petugas';
   }
 
-  const canManageTeam = isAssignedToMe || isCoordinator;
+  // Hanya Pengambil Utama (Lead) atau Koordinator IT yang dapat menambah/mengelola anggota tim kerja sama
+  const canManageTeam = Boolean(canManageTicketTeam(ticket, activeUser) || (isCoordinator && ticket?.assigned_to));
+  if (addControls) addControls.classList.toggle('hidden', !canManageTeam);
+
   chipsContainer.innerHTML = team.map(c => {
     const isSelfMember = activeUser && Number(c.id) === Number(activeUser.id);
-    const canRemove = team.length > 1 && (isCoordinator || isSelfMember || isAssignedToMe);
+    const canRemove = canManageTeam && team.length > 1;
     const chipBg = isSelfMember
       ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
       : 'bg-white text-slate-800 border-sky-200';
     const leadTag = c.role === 'lead'
       ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-sky-600 text-white font-bold">Lead</span>'
       : '<span class="text-[9px] px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 font-bold">Rekan</span>';
-    const removeBtn = (canManageTeam && canRemove)
-      ? `<button type="button" onclick="removeTicketCollaborator(${Number(c.id)}, '${esc(c.name).replace(/'/g, "\\'")}')" title="Keluarkan / Keluar dari tim" class="ml-0.5 w-4 h-4 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center text-[10px] font-black leading-none">×</button>`
+    const removeBtn = canRemove
+      ? `<button type="button" onclick="removeTicketCollaborator(${Number(c.id)}, '${esc(c.name).replace(/'/g, "\\'")}')" title="Keluarkan dari tim" class="ml-0.5 w-4 h-4 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center text-[10px] font-black leading-none">×</button>`
       : '';
     return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border shadow-xs ${chipBg}"><span>👤 ${esc(c.name)}${isSelfMember ? ' (Anda)' : ''}</span>${leadTag}${removeBtn}</span>`;
   }).join('');
 
-  populateCollabTechDropdown(ticket);
+  if (canManageTeam) {
+    populateCollabTechDropdown(ticket);
+  }
 }
 
 // Quick 1-Click Ticket Claim (+ Optional Collaborator)
@@ -2978,25 +2996,26 @@ async function claimTicketSelf() {
     return;
   }
 
-  // If already handled by other IT staff, invite them to join team collaboration instead of overwriting!
+  // Tiket yang sudah diambil petugas lain terkunci: hanya Pengambil Utama atau Koordinator IT yang bisa mengajak kerja sama / mengalihkan
   if (selectedTicketForModal.assigned_to && !isUserInTicketTeam(selectedTicketForModal, activeUser)) {
-    const resChoice = await Swal.fire({
-      title: 'Tiket Sedang Ditangani Rekan IT',
-      html: `Tiket ini sedang ditangani oleh <b>${esc(selectedTicketForModal.assigned_to_name || 'Teknisi Lain')}</b>.<br><br>Apakah Anda ingin <b>bergabung kerja sama</b> menangani tiket ini bersama rekan?`,
-      icon: 'question',
-      showDenyButton: true,
-      showCancelButton: true,
-      confirmButtonText: '🤝 Gabung Kerja Sama',
-      denyButtonText: 'Ambil Alih Sendiri',
-      cancelButtonText: 'Batal',
-      confirmButtonColor: '#0284c7',
-      denyButtonColor: '#d97706'
-    });
-    if (resChoice.isConfirmed) {
-      await joinTicketCollaboration();
+    if (!isCoordinatorRole(activeUser)) {
+      Swal.fire(
+        'Tiket Sedang Ditangani',
+        `Tiket ini sedang ditangani oleh ${selectedTicketForModal.assigned_to_name || 'Teknisi Lain'}. Anda tidak dapat bergabung atau mengambilnya sendiri — minta pengambil utama tiket atau Koordinator IT untuk menambahkan Anda sebagai rekan kerja sama.`,
+        'warning'
+      );
       return;
     }
-    if (!resChoice.isDenied) return;
+    const resChoice = await Swal.fire({
+      title: 'Alihkan Tiket ke Akun Anda?',
+      html: `Tiket ini sedang ditangani oleh <b>${esc(selectedTicketForModal.assigned_to_name || 'Teknisi Lain')}</b>.<br><br>Sebagai Koordinator IT, lanjutkan mengambil alih tanggung jawab utama tiket ini ke akun Anda?`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Ya, Ambil Alih',
+      cancelButtonText: 'Batal',
+      confirmButtonColor: '#d97706'
+    });
+    if (!resChoice.isConfirmed) return;
   }
 
   const partnerId = document.getElementById('modalClaimCollabSelect')?.value || '';
@@ -3008,7 +3027,7 @@ async function claimTicketSelf() {
     const res = await fetch(`/api/tickets/${ticketId}/assign`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ technician_id: activeUser.id, assigned_by_name: activeUser.name, mode: 'replace' })
+      body: JSON.stringify({ technician_id: activeUser.id, assigned_by_id: activeUser.id, assigned_by_name: activeUser.name, mode: 'replace' })
     });
     const resData = await res.json();
     if (!res.ok) throw new Error(resData.error || 'Gagal mengambil tiket');
@@ -3018,10 +3037,11 @@ async function claimTicketSelf() {
       const resPartner = await fetch(`/api/tickets/${ticketId}/assign`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ technician_id: partnerId, assigned_by_name: activeUser.name, mode: 'add' })
+        body: JSON.stringify({ technician_id: partnerId, assigned_by_id: activeUser.id, assigned_by_name: activeUser.name, mode: 'add' })
       });
       const partnerData = await resPartner.json().catch(() => ({}));
       if (resPartner.ok && partnerData.ticket) finalTicket = partnerData.ticket;
+      else if (!resPartner.ok) console.warn('Gagal menambah rekan kerja sama awal:', partnerData?.error);
     }
 
     const nextStatus = finalTicket?.status || 'assigned';
@@ -3062,57 +3082,12 @@ async function claimTicketSelf() {
   }
 }
 
-async function joinTicketCollaboration() {
-  if (!selectedTicketForModal || !activeUser || !activeUser.id) return;
-  const ticketId = selectedTicketForModal.id;
-  const savedTicketNo = selectedTicketForModal.ticket_no;
-  const savedRoom = selectedTicketForModal.room_name;
-  try {
-    const res = await fetch(`/api/tickets/${ticketId}/assign`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ technician_id: activeUser.id, assigned_by_name: activeUser.name, mode: 'join' })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Gagal bergabung kerja sama');
-
-    if (window.soundAlert) window.soundAlert.playSuccess();
-    const teamLabel = data?.ticket?.assigned_to_name || activeUser.name;
-    Swal.fire({
-      toast: true,
-      position: 'top-end',
-      icon: 'success',
-      title: '🤝 Berhasil Gabung Kerja Sama!',
-      text: `Anda kini tergabung menangani ${savedTicketNo} bersama tim (${teamLabel}).`,
-      showConfirmButton: false,
-      timer: 4500,
-      timerProgressBar: true
-    });
-
-    notifyNativeGeneric(
-      `🤝 Gabung Tim: ${savedRoom}`,
-      `${activeUser.name} bergabung menangani ${savedTicketNo}`,
-      {
-        ticketId,
-        ticketNo: savedTicketNo,
-        roomName: savedRoom,
-        status: data?.ticket?.status || selectedTicketForModal.status,
-        assignedTo: Number(data?.ticket?.assigned_to || activeUser.id) || 0,
-        assignedToName: teamLabel,
-        eventType: 'assigned'
-      }
-    );
-
-    await Promise.all([loadTickets(), loadTechnicians(), loadStats()]);
-    if (currentTab === 'technician') loadTechnicianTickets();
-    await openTicketModal(ticketId);
-  } catch (err) {
-    Swal.fire('Error', err.message, 'error');
-  }
-}
-
 async function addTicketCollaborator() {
   if (!selectedTicketForModal || !activeUser || !activeUser.id) return;
+  if (selectedTicketForModal.assigned_to && !canManageTicketTeam(selectedTicketForModal, activeUser)) {
+    Swal.fire('Akses Ditolak', 'Hanya pengambil utama tiket atau Koordinator IT yang dapat menambah rekan kerja sama.', 'warning');
+    return;
+  }
   const sel = document.getElementById('modalCollabTechSelect');
   const partnerId = sel ? sel.value : '';
   if (!partnerId) {
@@ -3124,7 +3099,7 @@ async function addTicketCollaborator() {
     const res = await fetch(`/api/tickets/${ticketId}/assign`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ technician_id: partnerId, assigned_by_name: activeUser.name, mode: 'add' })
+      body: JSON.stringify({ technician_id: partnerId, assigned_by_id: activeUser.id, assigned_by_name: activeUser.name, mode: 'add' })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Gagal menambahkan rekan tim');
@@ -3151,6 +3126,10 @@ async function addTicketCollaborator() {
 
 async function removeTicketCollaborator(userId, memberName) {
   if (!selectedTicketForModal || !activeUser) return;
+  if (selectedTicketForModal.assigned_to && !canManageTicketTeam(selectedTicketForModal, activeUser)) {
+    Swal.fire('Akses Ditolak', 'Hanya pengambil utama tiket atau Koordinator IT yang dapat mengeluarkan anggota tim.', 'warning');
+    return;
+  }
   const isSelf = Number(userId) === Number(activeUser.id);
   const ask = await Swal.fire({
     icon: 'question',
@@ -3170,7 +3149,7 @@ async function removeTicketCollaborator(userId, memberName) {
     const res = await fetch(`/api/tickets/${ticketId}/collaborators/${userId}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ removed_by_name: activeUser.name })
+      body: JSON.stringify({ removed_by_id: activeUser.id, removed_by_name: activeUser.name })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Gagal memperbarui anggota tim');
@@ -3281,7 +3260,8 @@ async function openTicketModal(ticketId) {
 
     // Strict Lock + Collaboration Team Permission Checks
     const isDone = selectedTicketForModal.status === 'resolved' || selectedTicketForModal.status === 'closed';
-    const isCoordinator = activeUser && (activeUser.role === 'koordinator' || activeUser.role === 'kepala_it' || activeUser.role === 'superadmin');
+    const isCoordinator = isCoordinatorRole(activeUser);
+    const isLead = isTicketLead(selectedTicketForModal, activeUser);
     const isAssignedToMe = isUserInTicketTeam(selectedTicketForModal, activeUser);
     const teamList = getTicketTeam(selectedTicketForModal);
     const isUnassigned = !selectedTicketForModal.assigned_to && teamList.length === 0;
@@ -3290,7 +3270,10 @@ async function openTicketModal(ticketId) {
     const readOnlyBanner = document.getElementById('modalReadOnlyBanner');
     const resolvedBanner = document.getElementById('modalResolvedBanner');
     const resolvedSummary = document.getElementById('modalResolvedSummary');
+    const resolvedWaBox = document.getElementById('modalResolvedWaBox');
+    const btnResendWaPhoto = document.getElementById('btnResendResolvedWaPhoto');
     const claimBox = document.getElementById('modalClaimBox');
+    const delegateSection = document.getElementById('modalDelegateSection');
     const delegateLabel = document.getElementById('modalDelegateLabel');
     const lockBanner = document.getElementById('modalLockBanner');
     const lockText = document.getElementById('modalLockText');
@@ -3298,10 +3281,11 @@ async function openTicketModal(ticketId) {
     const waBox = document.getElementById('modalWaBox');
 
     if (isDone) {
-      // Tiket telah selesai dikerjakan: KUNCI PERMANEN UNTUK SEMUA ORANG
+      // Tiket telah selesai dikerjakan: KUNCI PERMANEN UNTUK SEMUA ORANG (kecuali tombol Kirim Ulang WA)
       if (lockBanner) lockBanner.classList.add('hidden');
       if (readOnlyBanner) readOnlyBanner.classList.add('hidden');
       if (claimBox) claimBox.classList.add('hidden');
+      if (delegateSection) delegateSection.classList.add('hidden');
       if (needClaimNotice) needClaimNotice.classList.add('hidden');
       if (waBox) waBox.classList.add('hidden');
       if (actionContainer) actionContainer.classList.add('hidden');
@@ -3319,9 +3303,18 @@ async function openTicketModal(ticketId) {
         `;
         resolvedSummary.classList.remove('hidden');
       }
+      const cleanPhone = normalizeWaPhone(selectedTicketForModal.reporter_phone);
+      const canResendWa = cleanPhone.length >= 6 && (isAssignedToMe || isCoordinator || !selectedTicketForModal.assigned_to);
+      if (resolvedWaBox) resolvedWaBox.classList.toggle('hidden', !canResendWa);
+      if (btnResendWaPhoto) {
+        const hasAnyPhoto = Boolean(selectedTicketForModal.proof_photo_url || selectedTicketForModal.photo_url || selectedTicketForModal.has_proof || selectedTicketForModal.has_photo);
+        btnResendWaPhoto.classList.toggle('hidden', !hasAnyPhoto);
+      }
     } else {
       if (resolvedBanner) resolvedBanner.classList.add('hidden');
       if (resolvedSummary) resolvedSummary.classList.add('hidden');
+      if (resolvedWaBox) resolvedWaBox.classList.add('hidden');
+      if (delegateSection) delegateSection.classList.toggle('hidden', !(isUnassigned || isLead || isCoordinator));
       if (isUnassigned) {
         // Tiket belum diambil siapapun: IT wajib ambil/tugaskan dulu sebelum aksi WA & pengerjaan terbuka
         if (lockBanner) lockBanner.classList.add('hidden');
@@ -3332,7 +3325,7 @@ async function openTicketModal(ticketId) {
         if (waBox) waBox.classList.add('hidden');
         if (delegateLabel) delegateLabel.textContent = 'Atau Disposisikan ke Petugas Lain:';
       } else if (isAssignedToMe) {
-        // Tiket sedang ditangani oleh user yang sedang login (sendiri atau bersama rekan tim)
+        // Tiket sedang ditangani oleh user yang sedang login (pengambil utama atau rekan kerja sama)
         if (lockBanner) {
           lockBanner.classList.remove('hidden');
           lockBanner.className = 'p-3.5 bg-emerald-50 border-2 border-emerald-300 rounded-2xl flex items-center space-x-3 text-emerald-950 shadow-sm';
@@ -3341,9 +3334,13 @@ async function openTicketModal(ticketId) {
             iconBox.className = 'w-10 h-10 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold text-lg shrink-0 shadow-sm';
             iconBox.textContent = teamList.length > 1 ? '🤝' : '👤';
           }
-          lockText.innerHTML = teamList.length > 1
-            ? `🤝 <b>Kerja Sama Tim (${teamList.length} Petugas):</b> ${esc(selectedTicketForModal.assigned_to_name)}. Seluruh anggota tim dapat memperbarui progres &amp; mengirim WA.`
-            : `Tiket ini sedang <b>Anda</b> tangani. Pilih tombol aksi (<b>OTW Lokasi</b>, <b>Sedang Diproses</b>, atau <b>Selesai</b>) untuk mengirim WA, atau tambah rekan kerja sama tim di bawah.`;
+          if (teamList.length > 1) {
+            lockText.innerHTML = isLead
+              ? `🤝 <b>Kerja Sama Tim (${teamList.length} Petugas):</b> ${esc(selectedTicketForModal.assigned_to_name)}. Sebagai pengambil utama, Anda dapat mengatur tim serta menyelesaikan tiket.`
+              : `🤝 <b>Rekan Kerja Sama Tim (${teamList.length} Petugas):</b> ${esc(selectedTicketForModal.assigned_to_name)}. Anda dapat memperbarui progres, mengirim WA, dan menekan <b>Selesai</b> bila tuntas.`;
+          } else {
+            lockText.innerHTML = `Tiket ini sedang <b>Anda</b> tangani. Pilih tombol aksi (<b>OTW Lokasi</b>, <b>Sedang Diproses</b>, atau <b>Selesai</b>) untuk mengirim WA, atau tambah rekan kerja sama tim di bawah.`;
+          }
         }
         if (readOnlyBanner) readOnlyBanner.classList.add('hidden');
         if (actionContainer) actionContainer.classList.remove('hidden');
@@ -3370,7 +3367,7 @@ async function openTicketModal(ticketId) {
         if (waBox) waBox.classList.remove('hidden');
         if (delegateLabel) delegateLabel.textContent = `Disposisikan Ulang / Alihkan dari ${selectedTicketForModal.assigned_to_name} ke:`;
       } else {
-        // Tiket sedang ditangani rekan IT lain, user BUKAN bagian tim -> tampilkan tombol Gabung Kerja Sama!
+        // Tiket sedang ditangani rekan IT lain, user BUKAN bagian tim -> KUNCI (Hanya Pengambil Utama / Koordinator yang bisa mengajak)
         if (lockBanner) lockBanner.classList.add('hidden');
         if (needClaimNotice) needClaimNotice.classList.add('hidden');
         if (waBox) waBox.classList.add('hidden');
@@ -3510,18 +3507,30 @@ function hasTicketSentWa(ticket, logs) {
 }
 
 function refreshModalWaStatusBadge() {
+  if (!selectedTicketForModal) return;
   const badge = document.getElementById('modalWaStatusBadge');
-  if (!badge || !selectedTicketForModal) return;
+  const resolvedBadge = document.getElementById('modalResolvedWaStatus');
   const sent = hasTicketSentWa(selectedTicketForModal, selectedTicketLogs);
-  if (sent) {
-    const timeStr = selectedTicketForModal.wa_sent_at && typeof window.formatDateTimeId === 'function'
-      ? ` (${window.formatDateTimeId(selectedTicketForModal.wa_sent_at)})`
-      : '';
-    badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
-    badge.textContent = `✓ Sudah Kirim WA${timeStr}`;
-  } else {
-    badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200';
-    badge.textContent = '⚠️ Wajib Kirim WA sebelum Selesai';
+  const timeStr = sent && selectedTicketForModal.wa_sent_at && typeof window.formatDateTimeId === 'function'
+    ? ` (${window.formatDateTimeId(selectedTicketForModal.wa_sent_at)})`
+    : '';
+  if (badge) {
+    if (sent) {
+      badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
+      badge.textContent = `✓ Sudah Kirim WA${timeStr}`;
+    } else {
+      badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200';
+      badge.textContent = '⚠️ Wajib Kirim WA sebelum Selesai';
+    }
+  }
+  if (resolvedBadge) {
+    if (sent) {
+      resolvedBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
+      resolvedBadge.textContent = `✓ Sudah Kirim WA${timeStr}`;
+    } else {
+      resolvedBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
+      resolvedBadge.textContent = 'Belum Pernah Kirim WA';
+    }
   }
 }
 
@@ -3610,12 +3619,12 @@ async function assignTechnician() {
   const selectedOpt = document.getElementById('modalAssignTech').selectedOptions[0];
   const targetTechName = selectedOpt ? selectedOpt.textContent.split('(')[0].trim() : 'Teknisi IT';
 
-  const isCoordinator = activeUser && (activeUser.role === 'koordinator' || activeUser.role === 'kepala_it' || activeUser.role === 'superadmin');
-  const isAssignedToMe = isUserInTicketTeam(selectedTicketForModal, activeUser);
+  const isCoordinator = isCoordinatorRole(activeUser);
+  const isLead = isTicketLead(selectedTicketForModal, activeUser);
 
-  // Strict Lock: Non-coordinator & non-team member cannot overwrite ticket
-  if (selectedTicketForModal.assigned_to && !isAssignedToMe && !isCoordinator) {
-    Swal.fire('Akses Ditolak', `Tiket ini sedang dikerjakan oleh ${selectedTicketForModal.assigned_to_name || 'Teknisi Lain'}. Gunakan tombol "Gabung Kerja Sama" terlebih dahulu jika ingin ikut menangani.`, 'error');
+  // Hanya pengambil utama tiket (Lead) atau Koordinator IT yang boleh mengalihkan penugasan (Disposisi)
+  if (selectedTicketForModal.assigned_to && !isLead && !isCoordinator) {
+    Swal.fire('Akses Ditolak', `Tiket ini sedang dikerjakan oleh ${selectedTicketForModal.assigned_to_name || 'Teknisi Lain'}. Hanya pengambil utama tiket atau Koordinator IT yang dapat melakukan disposisi / alih tugas.`, 'error');
     return;
   }
 
@@ -3641,7 +3650,7 @@ async function assignTechnician() {
     const res = await fetch(`/api/tickets/${ticketId}/assign`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ technician_id: techId, assigned_by_name: activeUser.name, mode: 'replace' })
+      body: JSON.stringify({ technician_id: techId, assigned_by_id: activeUser?.id || 0, assigned_by_name: activeUser?.name || 'Admin', mode: 'replace' })
     });
     const resData = await res.json();
     if (!res.ok) throw new Error(resData.error || 'Gagal menugaskan teknisi');
@@ -3900,10 +3909,10 @@ async function executeItActionOnTicket(ticket, btn, opts = {}) {
     return false;
   }
 
-  const isCoordinator = activeUser && (activeUser.role === 'koordinator' || activeUser.role === 'kepala_it' || activeUser.role === 'superadmin');
+  const isCoordinator = isCoordinatorRole(activeUser);
   const isAssignedToMe = isUserInTicketTeam(ticket, activeUser);
   if (ticket.assigned_to && !isAssignedToMe && !isCoordinator) {
-    Swal.fire('Akses Ditolak', `Tiket ini sedang dikerjakan oleh ${ticket.assigned_to_name || 'Teknisi lain'}. Klik "Gabung Kerja Sama" dulu di detail tiket bila Anda ikut menangani.`, 'warning');
+    Swal.fire('Akses Ditolak', `Tiket ini sedang dikerjakan oleh ${ticket.assigned_to_name || 'Teknisi lain'}. Hanya pengambil utama tiket atau Koordinator IT yang dapat menambahkan Anda ke tim kerja sama.`, 'warning');
     return false;
   }
 
@@ -4741,6 +4750,67 @@ async function copyTextSafe(text) {
   }
 }
 
+async function dispatchWaPhotoShare(ticket, imgDataUrl, message, waType = 'done_photo') {
+  await copyTextSafe(message);
+  const cleanPhone = normalizeWaPhone(ticket?.reporter_phone);
+
+  const mimeMatch = imgDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const ext = mimeType.includes('png') ? 'png' : 'jpg';
+  const filename = `Bukti-${ticket.ticket_no || ticket.id}.${ext}`;
+  const nativePlugin = window.Capacitor?.Plugins?.EtiketNative;
+
+  if (nativePlugin && typeof nativePlugin.shareToWhatsApp === 'function') {
+    const shareRes = await nativePlugin.shareToWhatsApp({
+      phone: cleanPhone,
+      message,
+      imageBase64: imgDataUrl,
+      mimeType,
+      filename
+    });
+    if (shareRes && shareRes.ok) {
+      await recordTicketWaSent(ticket.id, waType, message);
+      return true;
+    }
+  }
+
+  if (nativePlugin && typeof nativePlugin.exportBase64File === 'function') {
+    const base64Only = imgDataUrl.includes(',') ? imgDataUrl.split(',')[1] : imgDataUrl;
+    Swal.fire({
+      toast: true,
+      position: 'top-end',
+      icon: 'success',
+      title: 'Teks penjelasan disalin! Pilih WhatsApp lalu Tempel (Paste) keterangan.',
+      showConfirmButton: false,
+      timer: 4000
+    });
+    await nativePlugin.exportBase64File({ filename, mimeType, base64: base64Only });
+    await recordTicketWaSent(ticket.id, waType, message);
+    return true;
+  }
+
+  try {
+    const blob = await (await fetch(imgDataUrl)).blob();
+    const file = new File([blob], filename, { type: mimeType });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], text: message, title: `Bukti ${ticket.ticket_no}` });
+      await recordTicketWaSent(ticket.id, waType, message);
+      return true;
+    }
+  } catch (shareErr) {
+    if (shareErr && shareErr.name === 'AbortError') return false;
+  }
+
+  if (typeof window.downloadQrPng === 'function') {
+    await window.downloadQrPng(imgDataUrl, filename).catch(() => { });
+  }
+  if (cleanPhone) {
+    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
+  }
+  await recordTicketWaSent(ticket.id, waType, message);
+  return true;
+}
+
 async function sendWaPhotoDirect() {
   if (!selectedTicketForModal) return;
   const t = selectedTicketForModal;
@@ -4748,15 +4818,13 @@ async function sendWaPhotoDirect() {
     Swal.fire('Ambil Tiket Dulu', 'Ambil tiket terlebih dahulu sebelum mengirim foto ke WhatsApp.', 'warning');
     return;
   }
-  const isCoord = activeUser && (activeUser.role === 'koordinator' || activeUser.role === 'kepala_it' || activeUser.role === 'superadmin');
-  if (!isUserInTicketTeam(t, activeUser) && !isCoord) {
-    Swal.fire('Gabung Tim Dulu', 'Klik "Gabung Kerja Sama" terlebih dahulu sebelum mengirim foto WhatsApp tiket ini.', 'warning');
+  if (!isUserInTicketTeam(t, activeUser) && !isCoordinatorRole(activeUser)) {
+    Swal.fire('Akses Ditolak', 'Hanya anggota tim yang ditugaskan atau Koordinator IT yang dapat mengirim foto WhatsApp tiket ini.', 'warning');
     return;
   }
   const isDone = t.status === 'resolved' || t.status === 'closed';
   if (isDone) {
-    Swal.fire('Tiket Terkunci', 'Tiket ini telah selesai dikerjakan dan dikunci secara permanen.', 'info');
-    return;
+    return resendResolvedWa(true);
   }
 
   const notesEl = document.getElementById('modalResolutionNotes');
@@ -4778,64 +4846,49 @@ async function sendWaPhotoDirect() {
 
   await saveTicketDraftBeforeWa(t, liveNotes, liveSuggestion, selectedProofFile);
   const message = buildWhatsAppMessage(t, 'done', liveNotes, liveSuggestion, { hasPhoto: true });
-  await copyTextSafe(message);
+  await dispatchWaPhotoShare(t, imgDataUrl, message, 'done_photo');
+}
 
-  const cleanPhone = normalizeWaPhone(t.reporter_phone);
-
-  const mimeMatch = imgDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
-  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-  const ext = mimeType.includes('png') ? 'png' : 'jpg';
-  const filename = `Bukti-${t.ticket_no || t.id}.${ext}`;
-  const nativePlugin = window.Capacitor?.Plugins?.EtiketNative;
-
-  if (nativePlugin && typeof nativePlugin.shareToWhatsApp === 'function') {
-    const shareRes = await nativePlugin.shareToWhatsApp({
-      phone: cleanPhone,
-      message,
-      imageBase64: imgDataUrl,
-      mimeType,
-      filename
-    });
-    if (shareRes && shareRes.ok) {
-      await recordTicketWaSent(t.id, 'done_photo', message);
-      return;
-    }
+async function resendResolvedWa(withPhoto = false) {
+  if (!selectedTicketForModal) return;
+  const t = selectedTicketForModal;
+  if (t.assigned_to && !isUserInTicketTeam(t, activeUser) && !isCoordinatorRole(activeUser)) {
+    Swal.fire('Akses Ditolak', 'Hanya tim yang menangani tiket ini atau Koordinator IT yang dapat mengirim ulang WA pelapor.', 'warning');
+    return;
   }
-
-  if (nativePlugin && typeof nativePlugin.exportBase64File === 'function') {
-    const base64Only = imgDataUrl.includes(',') ? imgDataUrl.split(',')[1] : imgDataUrl;
-    Swal.fire({
-      toast: true,
-      position: 'top-end',
-      icon: 'success',
-      title: 'Teks penjelasan disalin! Pilih WhatsApp lalu Tempel (Paste) keterangan.',
-      showConfirmButton: false,
-      timer: 4000
-    });
-    await nativePlugin.exportBase64File({ filename, mimeType, base64: base64Only });
-    await recordTicketWaSent(t.id, 'done_photo', message);
+  const cleanPhone = normalizeWaPhone(t.reporter_phone);
+  if (cleanPhone.length < 6) {
+    Swal.fire('Info', 'Nomor WhatsApp pelapor tidak tertera atau tidak valid.', 'info');
     return;
   }
 
-  try {
-    const blob = await (await fetch(imgDataUrl)).blob();
-    const file = new File([blob], filename, { type: mimeType });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], text: message, title: `Bukti ${t.ticket_no}` });
-      await recordTicketWaSent(t.id, 'done_photo', message);
+  const liveNotes = String(t.resolution_notes || t.pending_reason || '').trim();
+  const liveSuggestion = String(t.improvement_suggestion || '').trim();
+
+  if (withPhoto) {
+    const imgDataUrl = await resolveImageDataUrlForShare(t, null);
+    if (!imgDataUrl || !imgDataUrl.startsWith('data:image/')) {
+      Swal.fire('Info', 'Foto bukti atau lampiran kendala tidak tersedia pada tiket ini.', 'info');
       return;
     }
-  } catch (shareErr) {
-    if (shareErr && shareErr.name === 'AbortError') return;
+    const message = buildWhatsAppMessage(t, 'done', liveNotes, liveSuggestion, { hasPhoto: true });
+    await dispatchWaPhotoShare(t, imgDataUrl, message, 'done_resend_photo');
+    return;
   }
 
-  if (typeof window.downloadQrPng === 'function') {
-    await window.downloadQrPng(imgDataUrl, filename).catch(() => { });
-  }
-  if (cleanPhone) {
-    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
-  }
-  await recordTicketWaSent(t.id, 'done_photo', message);
+  const message = buildWhatsAppMessage(t, 'done', liveNotes, liveSuggestion, { hasPhoto: false });
+  await copyTextSafe(message);
+  window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
+  await recordTicketWaSent(t.id, 'done_resend', message);
+  Swal.fire({
+    toast: true,
+    position: 'top-end',
+    icon: 'success',
+    title: '📲 WhatsApp Selesai Dikirim',
+    text: 'Status tiket tetap terkunci permanen dan riwayat WA tercatat.',
+    showConfirmButton: false,
+    timer: 3200
+  });
 }
 
 async function sendDirectWaByTicketId(ticketId, type) {
@@ -5317,7 +5370,7 @@ async function exportExcel() {
       loadAppSettings(),
       ensureTicketPhotosForExport(tickets),
       (!window.ExcelJS && typeof window.ensureScriptLoaded === 'function')
-        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.16')
+        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.17')
         : Promise.resolve()
     ]);
     if (!window.ExcelJS) {

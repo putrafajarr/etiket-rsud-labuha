@@ -1,7 +1,7 @@
 {
-  "version": "4.16",
-  "releasedAt": "2026-12-12T10:00:00+09:00",
-  "notes": "Fitur kerja sama tim IT saat ambil tiket: ajak rekan saat klaim, gabung kerja sama 1-klik di tiket rekan, tambah/lepas anggota tim, dan tampilan tim kolaborasi di Portal Teknisi & Pelacakan.",
+  "version": "4.17",
+  "releasedAt": "2026-12-14T12:30:00+09:00",
+  "notes": "Aturan kerja sama tim khusus dari pengambil utama tiket, penyelesaian bersama pihak pertama/kedua lalu kunci permanen, dan tombol kirim ulang WhatsApp pada tiket yang sudah selesai & terkunci.",
   "minApkVersion": "1.7",
   "apkVersion": "1.7",
   "apkVersionCode": 8,

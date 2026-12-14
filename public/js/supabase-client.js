@@ -810,13 +810,19 @@
     const assignedByName = (fields.assigned_by_name || 'Tim IT').trim();
     const mode = String(fields.mode || 'replace').trim().toLowerCase();
 
+    if (mode === 'join') {
+      return jsonResponse({ error: 'Rekan IT tidak dapat bergabung sendiri. Hanya pengambil utama tiket atau Koordinator IT yang berhak mengajak kerja sama.' }, 403);
+    }
+
     if (!techId || Number.isNaN(techId)) {
       return jsonResponse({ error: 'ID teknisi wajib dipilih' }, 400);
     }
 
-    const [ticketRows, usersRpc] = await Promise.all([
+    const sessionTok = getSessionToken(options);
+    const [ticketRows, usersRpc, who] = await Promise.all([
       supabaseRequest(`/tickets?select=${TICKET_SUMMARY_COLS}&id=eq.${ticketId}&limit=1`),
-      callSupabaseRpc('etiket_list_users', { p_token: getSessionToken(options), p_only_tech: false })
+      callSupabaseRpc('etiket_list_users', { p_token: sessionTok, p_only_tech: false }),
+      callSupabaseRpc('etiket_whoami', { p_token: sessionTok })
     ]);
 
     if (!ticketRows || ticketRows.length === 0) {
@@ -826,8 +832,15 @@
     if (ticket.status === 'resolved' || ticket.status === 'closed') {
       return jsonResponse({ error: 'Tiket ini telah selesai dikerjakan dan dikunci permanen.' }, 400);
     }
-    if (!usersRpc || !usersRpc.ok) {
+    if (!usersRpc || !usersRpc.ok || !who || !who.ok) {
       return jsonResponse({ error: 'Sesi login tidak valid, silakan login ulang.', code: 'SESSION_EXPIRED' }, 401);
+    }
+    if (ticket.assigned_to) {
+      const isCoord = ['koordinator', 'kepala_it', 'superadmin'].includes(String(who.role || '').toLowerCase());
+      const isLead = Number(ticket.assigned_to) === Number(who.user_id);
+      if (!isCoord && !isLead) {
+        return jsonResponse({ error: 'Hanya pengambil utama tiket atau Koordinator IT yang berhak mengatur rekan kerja sama atau mengalihkan tiket ini.' }, 403);
+      }
     }
     const tech = (usersRpc.users || []).find(u => Number(u.id) === techId);
     if (!tech) {
@@ -845,7 +858,7 @@
     let logNote = `Tiket diambil / ditugaskan kepada ${tech.name} oleh ${assignedByName}`;
     let messageOut = 'Teknisi berhasil ditugaskan';
 
-    if (mode === 'join' || mode === 'add') {
+    if (mode === 'add') {
       nextCollabs = parseTicketCollaborators(ticket);
       const alreadyIn = nextCollabs.some(c => Number(c.id) === Number(tech.id));
       if (!alreadyIn) {
@@ -859,13 +872,11 @@
       const lead = nextCollabs.find(c => c.role === 'lead') || nextCollabs[0];
       leadId = Number(lead.id);
       teamNames = nextCollabs.map(c => c.name).join(', ');
-      logAction = mode === 'join' ? 'GABUNG KERJA SAMA TIM' : 'TAMBAH REKAN TIM';
+      logAction = 'TAMBAH REKAN TIM';
       logNote = alreadyIn
         ? `${tech.name} sudah tergabung dalam tim penanganan`
-        : (mode === 'join'
-          ? `${tech.name} bergabung bekerja sama menangani tiket (${teamNames})`
-          : `${assignedByName} menambahkan ${tech.name} untuk kerja sama tim (${teamNames})`);
-      messageOut = alreadyIn ? 'Teknisi sudah tergabung di tim' : `${tech.name} bergabung dalam tim penanganan`;
+        : `${assignedByName} mengajak ${tech.name} bekerja sama menangani tiket (${teamNames})`;
+      messageOut = alreadyIn ? 'Teknisi sudah tergabung di tim' : `${tech.name} diajak bekerja sama dalam tim`;
     } else {
       nextCollabs = [{
         id: Number(tech.id),
@@ -905,11 +916,13 @@
       return jsonResponse({ error: 'ID teknisi tidak valid' }, 400);
     }
 
-    const [ticketRows, usersRpc] = await Promise.all([
+    const sessionTok = getSessionToken(options);
+    const [ticketRows, usersRpc, who] = await Promise.all([
       supabaseRequest(`/tickets?select=${TICKET_SUMMARY_COLS}&id=eq.${ticketId}&limit=1`),
-      callSupabaseRpc('etiket_list_users', { p_token: getSessionToken(options), p_only_tech: false })
+      callSupabaseRpc('etiket_list_users', { p_token: sessionTok, p_only_tech: false }),
+      callSupabaseRpc('etiket_whoami', { p_token: sessionTok })
     ]);
-    if (!usersRpc || !usersRpc.ok) {
+    if (!usersRpc || !usersRpc.ok || !who || !who.ok) {
       return jsonResponse({ error: 'Sesi login tidak valid, silakan login ulang.', code: 'SESSION_EXPIRED' }, 401);
     }
     if (!ticketRows || ticketRows.length === 0) {
@@ -918,6 +931,11 @@
     const ticket = ticketRows[0];
     if (ticket.status === 'resolved' || ticket.status === 'closed') {
       return jsonResponse({ error: 'Tiket yang sudah selesai dikunci permanen.' }, 400);
+    }
+    const isCoord = ['koordinator', 'kepala_it', 'superadmin'].includes(String(who.role || '').toLowerCase());
+    const isLead = Number(ticket.assigned_to) === Number(who.user_id);
+    if (!isCoord && !isLead) {
+      return jsonResponse({ error: 'Hanya pengambil utama tiket atau Koordinator IT yang berhak melepas anggota tim.' }, 403);
     }
 
     const collabs = parseTicketCollaborators(ticket);
