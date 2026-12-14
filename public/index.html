@@ -25,7 +25,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <!-- bcryptjs -->
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
-  <link rel="stylesheet" href="/css/custom.css?v=4.17">
+  <link rel="stylesheet" href="/css/custom.css?v=4.18">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
 
@@ -1586,7 +1586,7 @@
             </div>
             <div class="sm:col-span-2">
               <label class="block font-bold text-slate-700 mb-1">Nama Button <span class="text-rose-500">*</span></label>
-              <input type="text" id="abLabel" required placeholder="Contoh: Tunggu Sparepart / OTW Lokasi" class="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs">
+              <input type="text" id="abLabel" required oninput="updateActionTemplatePreview()" placeholder="Contoh: Sedang Diproses Vendor / Tunggu Sparepart" class="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs">
             </div>
           </div>
 
@@ -1608,7 +1608,7 @@
               <select id="abTargetStatus" class="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold">
                 <option value="">Hanya Kirim WA (Status Tetap / OTW)</option>
                 <option value="in_progress">Ubah Status → Sedang Diproses (in_progress)</option>
-                <option value="pending">Ubah Status → Pending / Tunggu Komponen</option>
+                <option value="pending">Ubah Status → Pending / Tunggu Komponen / Vendor (Jeda SLA)</option>
                 <option value="resolved">Ubah Status → Selesai Diperbaiki (Kunci Tiket)</option>
               </select>
             </div>
@@ -1628,9 +1628,10 @@
           <div>
             <div class="flex flex-wrap items-center justify-between gap-1 mb-1">
               <label class="block font-bold text-slate-700">Template Pesan WhatsApp <span class="text-rose-500">*</span></label>
-              <span class="text-[10px] text-slate-400">Klik variabel di bawah untuk menyisipkan</span>
+              <span class="text-[10px] text-slate-500">Variabel <code class="font-bold text-sky-700">{aksi}</code> otomatis terisi Nama Button</span>
             </div>
             <div class="flex flex-wrap gap-1 mb-1.5">
+              <button type="button" onclick="insertActionPlaceholder('{aksi}')" class="px-2 py-0.5 bg-sky-100 hover:bg-sky-200 border border-sky-300 rounded text-[10px] font-mono font-bold text-sky-900" title="Otomatis terisi Nama Button (mis. Sedang Diproses Vendor)">{aksi}</button>
               <button type="button" onclick="insertActionPlaceholder('{pelapor}')" class="px-2 py-0.5 bg-white hover:bg-sky-50 border border-slate-300 rounded text-[10px] font-mono font-bold text-sky-700">{pelapor}</button>
               <button type="button" onclick="insertActionPlaceholder('{ruangan}')" class="px-2 py-0.5 bg-white hover:bg-sky-50 border border-slate-300 rounded text-[10px] font-mono font-bold text-sky-700">{ruangan}</button>
               <button type="button" onclick="insertActionPlaceholder('{tiket}')" class="px-2 py-0.5 bg-white hover:bg-sky-50 border border-slate-300 rounded text-[10px] font-mono font-bold text-sky-700">{tiket}</button>
@@ -1640,7 +1641,11 @@
               <button type="button" onclick="insertActionPlaceholder('{usulan}')" class="px-2 py-0.5 bg-white hover:bg-sky-50 border border-slate-300 rounded text-[10px] font-mono font-bold text-sky-700">{usulan}</button>
               <button type="button" onclick="insertActionPlaceholder('{link}')" class="px-2 py-0.5 bg-white hover:bg-sky-50 border border-slate-300 rounded text-[10px] font-mono font-bold text-sky-700">{link}</button>
             </div>
-            <textarea id="abTemplate" rows="5" required placeholder="Halo {pelapor}, laporan di {ruangan} ({tiket}) sedang ditangani oleh {teknisi}..." class="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs font-sans leading-relaxed focus:ring-2 focus:ring-sky-500"></textarea>
+            <textarea id="abTemplate" rows="5" required oninput="updateActionTemplatePreview()" placeholder="Halo {pelapor}, laporan di {ruangan} ({tiket}): *{aksi}* oleh {teknisi}..." class="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs font-sans leading-relaxed focus:ring-2 focus:ring-sky-500"></textarea>
+            <div class="mt-2 p-2.5 bg-emerald-50/80 border border-emerald-200 rounded-xl space-y-1">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">Pratinjau Pesan WhatsApp yang Akan Terkirim:</span>
+              <pre id="abTemplatePreview" class="text-[11px] text-slate-700 whitespace-pre-wrap font-sans leading-snug"></pre>
+            </div>
           </div>
 
           <div class="pt-2 flex justify-end gap-2">
@@ -2024,12 +2029,12 @@
     </div>
   </div>
 
-  <script src="/js/qrcode.min.js?v=4.17"></script>
-  <script src="/js/jsqr.min.js?v=4.17"></script>
-  <script src="/js/bcrypt.min.js?v=4.17"></script>
-  <script src="/js/supabase-client.js?v=4.17"></script>
-  <script src="/js/sound.js?v=4.17"></script>
-  <script src="/js/app.js?v=4.17"></script>
+  <script src="/js/qrcode.min.js?v=4.18"></script>
+  <script src="/js/jsqr.min.js?v=4.18"></script>
+  <script src="/js/bcrypt.min.js?v=4.18"></script>
+  <script src="/js/supabase-client.js?v=4.18"></script>
+  <script src="/js/sound.js?v=4.18"></script>
+  <script src="/js/app.js?v=4.18"></script>
 </body>
 </html>
 

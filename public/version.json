@@ -1,7 +1,7 @@
 {
-  "version": "4.17",
-  "releasedAt": "2026-12-14T12:30:00+09:00",
-  "notes": "Aturan kerja sama tim khusus dari pengambil utama tiket, penyelesaian bersama pihak pertama/kedua lalu kunci permanen, dan tombol kirim ulang WhatsApp pada tiket yang sudah selesai & terkunci.",
+  "version": "4.18",
+  "releasedAt": "2026-12-14T12:42:00+09:00",
+  "notes": "Semua IT dapat menambah/mengedit button aksi & pesan WA (termasuk Sedang Diproses Vendor) dengan variabel {aksi} serta pratinjau pesan otomatis.",
   "minApkVersion": "1.7",
   "apkVersion": "1.7",
   "apkVersionCode": 8,

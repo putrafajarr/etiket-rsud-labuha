@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.17';
+const APP_WEB_VERSION = '4.18';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
@@ -3247,15 +3247,9 @@ async function openTicketModal(ticketId) {
       allTickets[tIdx] = Object.assign({}, allTickets[tIdx], selectedTicketForModal);
     }
 
-    // Ensure custom IT action buttons are synchronized from settings
-    if (!appSettings || !Object.prototype.hasOwnProperty.call(appSettings, 'it_action_buttons')) {
-      try {
-        const sRes = await fetch('/api/settings');
-        const cfg = await sRes.json();
-        if (cfg && typeof cfg === 'object') {
-          appSettings = Object.assign({}, appSettings || {}, cfg);
-        }
-      } catch (e) { }
+    // Ensure custom IT action buttons stay synchronized across IT users
+    if (!appSettings || !appSettings._buttonsFetchedAt || (Date.now() - appSettings._buttonsFetchedAt) > 15000) {
+      await loadAppSettings();
     }
 
     // Strict Lock + Collaboration Team Permission Checks
@@ -3797,9 +3791,13 @@ async function persistConfiguredActionButtons(list) {
     body: JSON.stringify({ it_action_buttons: cleanJson })
   });
   if (!res.ok) {
-    throw new Error('Gagal menyimpan konfigurasi button ke server');
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.error || 'Gagal menyimpan konfigurasi button ke server');
   }
-  appSettings = Object.assign({}, appSettings || {}, { it_action_buttons: cleanJson });
+  appSettings = Object.assign({}, appSettings || {}, {
+    it_action_buttons: cleanJson,
+    _buttonsFetchedAt: Date.now()
+  });
   renderActionButtonsInTicketModal();
   if (currentTab === 'technician') loadTechnicianTickets();
 }
@@ -3815,10 +3813,11 @@ function renderActionWaTemplate(template, ticket, liveNotes, liveSuggestion, opt
   const actionText = String(liveNotes !== undefined ? liveNotes : (ticket?.resolution_notes || '')).trim();
   const suggText = String(liveSuggestion !== undefined ? liveSuggestion : (ticket?.improvement_suggestion || '')).trim();
   const trackingUrl = ticketNo ? getTicketPublicTrackingUrl(ticketNo) : '';
+  const actionLabel = String(options.actionLabel || 'Sedang Diproses').trim();
 
   let msg = String(template || '').trim();
   if (!msg) {
-    return buildWhatsAppMessage(ticket, options.fallbackType || 'in_progress', actionText, suggText, options);
+    return buildWhatsAppMessage(ticket, options.fallbackType || 'in_progress', actionText, suggText, { ...options, actionLabel });
   }
 
   if (!actionText) {
@@ -3829,6 +3828,7 @@ function renderActionWaTemplate(template, ticket, liveNotes, liveSuggestion, opt
   }
 
   return msg
+    .replace(/\{(?:aksi|button|label)\}/gi, actionLabel)
     .replace(/\{pelapor\}/gi, reporterName)
     .replace(/\{ruangan\}/gi, roomName)
     .replace(/\{tiket\}/gi, ticketNo)
@@ -3945,7 +3945,8 @@ async function executeItActionOnTicket(ticket, btn, opts = {}) {
   const hasPhoto = Boolean(selectedProofFile || ticket.proof_photo_url || ticket.photo_url || ticket.has_proof || ticket.has_photo);
   const message = renderActionWaTemplate(btn.template, ticket, liveNotes, liveSuggestion, {
     hasPhoto,
-    fallbackType: btn.key
+    fallbackType: btn.key,
+    actionLabel: btn.label
   });
 
   const cleanPhone = normalizeWaPhone(ticket.reporter_phone);
@@ -4043,7 +4044,10 @@ async function executeItActionOnTicket(ticket, btn, opts = {}) {
 
   try {
     if (waDispatched) {
-      await recordTicketWaSent(ticket.id, btn.key || btn.label, message);
+      const logWaType = ['otw', 'in_progress', 'done'].includes(btn.key)
+        ? btn.key
+        : (btn.label || btn.key || 'custom');
+      await recordTicketWaSent(ticket.id, logWaType, message);
     }
 
     const targetStatus = (btn.targetStatus || '').trim();
@@ -4144,12 +4148,15 @@ async function executeItActionByTicketId(ticketId, buttonId) {
   return executeItActionOnTicket(t, btn, { inModal: false });
 }
 
-function openManageActionButtonsModal() {
+async function openManageActionButtonsModal() {
   const modal = document.getElementById('actionButtonsManagerModal');
   if (!modal) return;
   renderActionButtonsManagerList();
   startNewActionButton();
   modal.classList.remove('hidden');
+  await loadAppSettings();
+  renderActionButtonsManagerList();
+  renderActionButtonsInTicketModal();
 }
 
 function closeManageActionButtonsModal() {
@@ -4197,6 +4204,26 @@ function renderActionButtonsManagerList() {
   });
 }
 
+function updateActionTemplatePreview() {
+  const previewEl = document.getElementById('abTemplatePreview');
+  if (!previewEl) return;
+  const tpl = document.getElementById('abTemplate')?.value || '';
+  const rawLabel = (document.getElementById('abLabel')?.value || '').trim();
+  const sampleTicket = selectedTicketForModal || {
+    ticket_no: 'TKT-202612-0001',
+    room_name: 'Poli Umum',
+    reporter_name: 'Ibu Sari',
+    title: 'Printer/Jaringan tidak terhubung'
+  };
+  previewEl.textContent = renderActionWaTemplate(
+    tpl,
+    sampleTicket,
+    'Menunggu vendor memperbaiki perangkat.',
+    'Perlu pengecekan berkala.',
+    { actionLabel: rawLabel || 'Nama Button' }
+  );
+}
+
 function startNewActionButton() {
   document.getElementById('abEditId').value = '';
   document.getElementById('abFormTitle').textContent = '➕ Tambah Button Baru';
@@ -4208,7 +4235,8 @@ function startNewActionButton() {
   document.getElementById('abRequireNotes').checked = false;
   document.getElementById('abAttachPhoto').checked = false;
   document.getElementById('abTemplate').value =
-    'Halo {pelapor},\n\nUpdate penanganan kendala IT di *{ruangan}* (Tiket: *{tiket}*) oleh *{teknisi}*:\n\n*Keluhan:*\n{keluhan}\n\n*Tindak Lanjut:*\n{hasil}\n\n🔍 *Pantau Progres:* {link}\n\nTerima kasih.';
+    'Halo {pelapor},\n\nUpdate status penanganan kendala IT di *{ruangan}* (Tiket: *{tiket}*): *{aksi}* oleh *{teknisi}* (Tim IT RSUD Labuha).\n\n*Keluhan:*\n{keluhan}\n\n*Keterangan / Tindak Lanjut:*\n{hasil}\n\n🔍 *Pantau Progres:* {link}\n\nTerima kasih.';
+  updateActionTemplatePreview();
 }
 
 function editActionButton(buttonId) {
@@ -4225,6 +4253,7 @@ function editActionButton(buttonId) {
   document.getElementById('abRequireNotes').checked = Boolean(btn.requireNotes);
   document.getElementById('abAttachPhoto').checked = Boolean(btn.attachPhoto);
   document.getElementById('abTemplate').value = btn.template || '';
+  updateActionTemplatePreview();
   document.getElementById('abLabel').focus();
 }
 
@@ -4237,6 +4266,7 @@ function insertActionPlaceholder(token) {
   ta.focus();
   const nextPos = start + token.length;
   ta.setSelectionRange(nextPos, nextPos);
+  updateActionTemplatePreview();
 }
 
 async function submitActionButtonForm(event) {
@@ -4402,7 +4432,7 @@ function loadTechnicianTickets() {
     const teamChipHtml = team.length > 1
       ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">🤝 Tim (${team.length}): ${esc(t.assigned_to_name || team.map(c => c.name).join(', '))}</span>`
       : '';
-    const quickButtonsHtml = actionButtons.slice(0, 3).map(btn => {
+    const quickButtonsHtml = actionButtons.map(btn => {
       const cls = ACTION_BTN_COLOR_MAP[btn.color] || ACTION_BTN_COLOR_MAP.sky;
       return `<button type="button" onclick="executeItActionByTicketId(${t.id}, '${esc(btn.id)}')" class="px-3 py-2 ${cls} rounded-xl text-xs font-bold transition flex items-center space-x-1 shadow-sm"><span>${esc(btn.emoji || '💬')}</span><span>${esc(btn.label)}</span></button>`;
     }).join('');
@@ -4466,7 +4496,10 @@ function buildWhatsAppMessage(ticket, type, liveNotes, liveSuggestion, options =
   const buttons = getConfiguredActionButtons();
   const matched = buttons.find(b => b.key === type || b.id === type);
   if (matched && matched.template) {
-    return renderActionWaTemplate(matched.template, ticket, liveNotes, liveSuggestion, options);
+    return renderActionWaTemplate(matched.template, ticket, liveNotes, liveSuggestion, {
+      ...options,
+      actionLabel: matched.label || options.actionLabel
+    });
   }
   const techName = activeUser ? activeUser.name : 'Tim IT RSUD Labuha';
   const reporterName = ticket?.reporter_name || 'Bapak/Ibu';
@@ -5370,7 +5403,7 @@ async function exportExcel() {
       loadAppSettings(),
       ensureTicketPhotosForExport(tickets),
       (!window.ExcelJS && typeof window.ensureScriptLoaded === 'function')
-        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.17')
+        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.18')
         : Promise.resolve()
     ]);
     if (!window.ExcelJS) {
@@ -5696,6 +5729,7 @@ async function loadAppSettings() {
       const cfg = await res.json();
       if (cfg && typeof cfg === 'object') {
         appSettings = cfg;
+        appSettings._buttonsFetchedAt = Date.now();
         updateSignersPreview();
       }
     }

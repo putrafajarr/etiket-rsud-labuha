@@ -1439,6 +1439,18 @@
 
   async function handleSaveSettings(options) {
     const { fields } = await parseRequestBody(options);
+    const keys = Object.keys(fields || {});
+    if (keys.length === 1 && keys[0] === 'it_action_buttons') {
+      const rpcBtn = await callSupabaseRpc('etiket_save_action_buttons', {
+        p_token: getSessionToken(options),
+        p_buttons: String(fields.it_action_buttons || '')
+      });
+      if (!rpcBtn || !rpcBtn.ok) {
+        return jsonResponse({ error: (rpcBtn && rpcBtn.error) || 'Gagal menyimpan button aksi' }, 403);
+      }
+      return jsonResponse({ success: true, message: rpcBtn.message || 'Button aksi disimpan ke Supabase' }, 200);
+    }
+
     const rpc = await callSupabaseRpc('etiket_save_settings', {
       p_token: getSessionToken(options),
       p_entries: fields
