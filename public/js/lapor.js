@@ -2,6 +2,7 @@ let roomsData = [];
 let categoriesData = [];
 let roomAssetsData = [];
 let deferredPrompt = null;
+let lastSubmittedSisruteText = '';
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -33,6 +34,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await Promise.all([loadRooms(), loadCategories()]);
   await checkUrlParams();
   loadSavedIdentity();
+  setupSisruteBindings();
+  toggleCategorySpecificForm();
   setupForm();
   const roomSelect = document.getElementById('room_id');
   if (roomSelect) {
@@ -40,8 +43,179 @@ document.addEventListener('DOMContentLoaded', async () => {
       loadRoomAssets(roomSelect.value);
     });
   }
+  const catSelect = document.getElementById('category_id');
+  if (catSelect) {
+    catSelect.addEventListener('change', toggleCategorySpecificForm);
+  }
   if (window.lucide) window.lucide.createIcons();
 });
+
+const SISRUTE_REQUIRED_FIELDS = [
+  { id: 'sis_no_rm', label: 'No Rm' },
+  { id: 'sis_nama_pasien', label: 'Nama pasien' },
+  { id: 'sis_diagnosa', label: 'Diagnosa' },
+  { id: 'sis_faskes_tujuan', label: 'Faskes tujuan rujukan' },
+  { id: 'sis_nama_petugas', label: 'Nama petugas' }
+];
+
+function isSisruteCategorySelected() {
+  const sel = document.getElementById('category_id');
+  if (!sel || !sel.value) return false;
+  const opt = sel.selectedOptions && sel.selectedOptions[0];
+  const label = String((opt ? opt.textContent : '') || '').toLowerCase();
+  return label.includes('sisrute');
+}
+
+function setupSisruteBindings() {
+  const petugasInput = document.getElementById('sis_nama_petugas');
+  const reporterInput = document.getElementById('reporter_name');
+  if (petugasInput && reporterInput) {
+    petugasInput.addEventListener('input', () => {
+      if (!reporterInput.dataset.manualEdited || !reporterInput.value.trim()) {
+        reporterInput.value = petugasInput.value;
+      }
+    });
+    reporterInput.addEventListener('input', () => {
+      reporterInput.dataset.manualEdited = reporterInput.value.trim() ? '1' : '';
+    });
+  }
+}
+
+function resetSisruteFormDefaults() {
+  const defaults = {
+    sis_hasil_lab: 'foto japri',
+    sis_hasil_ekg: 'foto japri',
+    sis_hasil_radio: 'foto japri'
+  };
+  Object.entries(defaults).forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el && !el.value.trim()) el.value = val;
+  });
+  const savedNik = localStorage.getItem('sisrute_nik_petugas') || '';
+  const savedPetugas = localStorage.getItem('sisrute_nama_petugas') || localStorage.getItem('reporter_name') || '';
+  const nikEl = document.getElementById('sis_nik_petugas');
+  const petEl = document.getElementById('sis_nama_petugas');
+  if (nikEl && !nikEl.value.trim() && savedNik) nikEl.value = savedNik;
+  if (petEl && !petEl.value.trim() && savedPetugas) petEl.value = savedPetugas;
+}
+
+function toggleCategorySpecificForm() {
+  const isSisrute = isSisruteCategorySelected();
+  const stdWrap = document.getElementById('standardDescriptionWrap');
+  const descEl = document.getElementById('description');
+  const sisSection = document.getElementById('sisruteFormSection');
+  const assetContainer = document.getElementById('assetSelectContainer');
+
+  if (stdWrap) stdWrap.classList.toggle('hidden', isSisrute);
+  if (descEl) descEl.required = !isSisrute;
+  if (sisSection) sisSection.classList.toggle('hidden', !isSisrute);
+  if (isSisrute && assetContainer) assetContainer.classList.add('hidden');
+
+  SISRUTE_REQUIRED_FIELDS.forEach(f => {
+    const el = document.getElementById(f.id);
+    if (el) el.required = isSisrute;
+  });
+
+  if (isSisrute) {
+    resetSisruteFormDefaults();
+  }
+}
+
+function formatDateDdMmYyyy(rawDate) {
+  const val = String(rawDate || '').trim();
+  if (!val) return '-';
+  const m = val.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return val;
+}
+
+function getSisruteFieldVal(id, fallback = '-') {
+  const raw = String(document.getElementById(id)?.value || '').trim();
+  return raw || fallback;
+}
+
+function buildSisrutePayloadText() {
+  const lines = [
+    `No Rm : ${getSisruteFieldVal('sis_no_rm')}`,
+    `Nik : ${getSisruteFieldVal('sis_nik')}`,
+    `No Jkn : ${getSisruteFieldVal('sis_no_jkn')}`,
+    `Nama pasien : ${getSisruteFieldVal('sis_nama_pasien')}`,
+    `Jenis kelamin : ${getSisruteFieldVal('sis_jk')}`,
+    `Tempat lahir : ${getSisruteFieldVal('sis_tempat_lahir')}`,
+    `Tanggal lahir : ${formatDateDdMmYyyy(document.getElementById('sis_tgl_lahir')?.value)}`,
+    `Alamat : ${getSisruteFieldVal('sis_alamat')}`,
+    `No kontak pasien : ${getSisruteFieldVal('sis_kontak_pasien')}`,
+    `No Rujukan BPJS : ${getSisruteFieldVal('sis_no_rujukan')}`,
+    `Transportasi : ${getSisruteFieldVal('sis_transportasi')}`,
+    `Diagnosa : ${getSisruteFieldVal('sis_diagnosa')}`,
+    `Kode ICD : ${getSisruteFieldVal('sis_kode_icd')}`,
+    `Alasan rujuk : ${getSisruteFieldVal('sis_alasan_rujuk')}`,
+    `Permintaan layanan : ${getSisruteFieldVal('sis_permintaan_layanan')}`,
+    `Faskes tujuan rujukan : ${getSisruteFieldVal('sis_faskes_tujuan')}`,
+    `Anamnesis : ${getSisruteFieldVal('sis_anamnesis')}`,
+    `Kesadaran : ${getSisruteFieldVal('sis_kesadaran')}`,
+    `Gcs : ${getSisruteFieldVal('sis_gcs')}`,
+    `Tekanan darah : ${getSisruteFieldVal('sis_td')}`,
+    `Frek nadi : ${getSisruteFieldVal('sis_nadi')}`,
+    `Suhu : ${getSisruteFieldVal('sis_suhu')}`,
+    `Frek napas : ${getSisruteFieldVal('sis_napas')}`,
+    `Nyeri : ${getSisruteFieldVal('sis_nyeri')}`,
+    `Riwayat alergi : ${getSisruteFieldVal('sis_alergi')}`,
+    `Hasil Lab : ${getSisruteFieldVal('sis_hasil_lab', 'foto japri')}`,
+    `Hasil ekg : ${getSisruteFieldVal('sis_hasil_ekg', 'foto japri')}`,
+    `Hasil radio : ${getSisruteFieldVal('sis_hasil_radio', 'foto japri')}`,
+    `Terapi yang sudah diberikan : ${getSisruteFieldVal('sis_terapi')}`,
+    `Tindakan yang sudah diberikan : ${getSisruteFieldVal('sis_tindakan')}`,
+    `Keterangan lain : ${getSisruteFieldVal('sis_keterangan')}`,
+    `Nik petugas : ${getSisruteFieldVal('sis_nik_petugas')}`,
+    `Nama petugas : ${getSisruteFieldVal('sis_nama_petugas')}`
+  ];
+  return lines.join('\n');
+}
+
+async function copyTextClipboardSafe(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) { }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return Boolean(ok);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function copySisruteDraft() {
+  const txt = buildSisrutePayloadText();
+  await copyTextClipboardSafe(txt);
+  Swal.fire({
+    toast: true,
+    position: 'top-end',
+    icon: 'success',
+    title: 'Format SISRUTE disalin!',
+    showConfirmButton: false,
+    timer: 2200
+  });
+}
+
+async function copyLastSisruteSummary(btnEl) {
+  if (!lastSubmittedSisruteText) return;
+  await copyTextClipboardSafe(lastSubmittedSisruteText);
+  if (btnEl) {
+    btnEl.textContent = '✓ Data SISRUTE Tersalin!';
+    btnEl.classList.add('bg-emerald-600', 'text-white', 'border-emerald-600');
+  }
+}
 
 function loadSavedIdentity() {
   const savedName = localStorage.getItem('reporter_name');
@@ -242,8 +416,9 @@ function setupForm() {
 
     const roomVal = document.getElementById('room_id').value;
     const catVal = document.getElementById('category_id').value;
-    const descVal = (document.getElementById('description').value || '').trim();
-    const nameVal = (document.getElementById('reporter_name').value || '').trim();
+    const isSisrute = isSisruteCategorySelected();
+    let descVal = (document.getElementById('description').value || '').trim();
+    let nameVal = (document.getElementById('reporter_name').value || '').trim();
     const phone = (document.getElementById('reporter_phone').value || '').trim();
     const emailVal = (document.getElementById('reporter_email').value || '').trim();
 
@@ -255,10 +430,42 @@ function setupForm() {
       Swal.fire({ icon: 'warning', title: 'Kategori Belum Dipilih', text: 'Silakan pilih jenis kendala IT.', confirmButtonColor: '#0284c7' });
       return;
     }
-    if (!descVal) {
-      Swal.fire({ icon: 'warning', title: 'Rincian Kendala Kosong', text: 'Tuliskan keluhan/kerusakan secara singkat dan jelas.', confirmButtonColor: '#0284c7' });
-      return;
+
+    let derivedTitle = '';
+    if (isSisrute) {
+      for (const f of SISRUTE_REQUIRED_FIELDS) {
+        const el = document.getElementById(f.id);
+        if (!el || !String(el.value || '').trim()) {
+          if (el) el.focus();
+          Swal.fire({ icon: 'warning', title: 'Lengkapi Data SISRUTE', text: `Kolom "${f.label}" wajib diisi sebelum mengirim laporan SISRUTE.`, confirmButtonColor: '#0284c7' });
+          return;
+        }
+      }
+      descVal = buildSisrutePayloadText();
+      lastSubmittedSisruteText = descVal;
+      const noRm = getSisruteFieldVal('sis_no_rm', '');
+      const namaPasien = getSisruteFieldVal('sis_nama_pasien', '');
+      const faskes = getSisruteFieldVal('sis_faskes_tujuan', '');
+      const rawTitle = `Rujukan SISRUTE: ${namaPasien} (RM: ${noRm})${faskes ? ' → ' + faskes : ''}`;
+      derivedTitle = rawTitle.length > 180 ? rawTitle.substring(0, 177) + '...' : rawTitle;
+      const namaPetugas = getSisruteFieldVal('sis_nama_petugas', '');
+      const nikPetugas = getSisruteFieldVal('sis_nik_petugas', '');
+      if (!nameVal && namaPetugas) {
+        nameVal = namaPetugas;
+        const repEl = document.getElementById('reporter_name');
+        if (repEl) repEl.value = namaPetugas;
+      }
+      if (nikPetugas && nikPetugas !== '-') localStorage.setItem('sisrute_nik_petugas', nikPetugas);
+      if (namaPetugas && namaPetugas !== '-') localStorage.setItem('sisrute_nama_petugas', namaPetugas);
+    } else {
+      lastSubmittedSisruteText = '';
+      if (!descVal) {
+        Swal.fire({ icon: 'warning', title: 'Rincian Kendala Kosong', text: 'Tuliskan keluhan/kerusakan secara singkat dan jelas.', confirmButtonColor: '#0284c7' });
+        return;
+      }
+      derivedTitle = descVal.length > 75 ? descVal.substring(0, 75) + '...' : descVal;
     }
+
     if (phone.length < 9) {
       Swal.fire({
         icon: 'warning',
@@ -270,7 +477,6 @@ function setupForm() {
     }
 
     const selectedPriority = (form.querySelector('input[name="priority"]:checked')?.value || 'medium').trim();
-    const derivedTitle = descVal.length > 75 ? descVal.substring(0, 75) + '...' : descVal;
 
     const formData = new FormData(form);
     formData.set('room_id', roomVal);
@@ -321,6 +527,7 @@ function setupForm() {
               <span class="text-xs text-slate-500">Keluhan:</span>
               <p class="text-slate-700">${esc(ticket.title)}</p>
             </div>
+            ${isSisrute && lastSubmittedSisruteText ? `<div class="pt-1"><button type="button" onclick="copyLastSisruteSummary(this)" class="w-full py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-xl text-xs font-bold transition">📋 Salin Format Lengkap SISRUTE</button></div>` : ''}
           </div>
           <p class="text-xs text-slate-500 mt-4 leading-relaxed">
             Laporan Anda sudah tercatat di sistem helpdesk &amp; Supabase. Simpan atau catat nomor tiket untuk melacak progres penanganan.
@@ -340,6 +547,8 @@ function setupForm() {
           resetRoomSelection();
           checkUrlParams();
           loadSavedIdentity();
+          resetSisruteFormDefaults();
+          toggleCategorySpecificForm();
         }
       });
     } catch (err) {

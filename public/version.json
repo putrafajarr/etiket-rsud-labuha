@@ -1,7 +1,7 @@
 {
-  "version": "4.20",
-  "releasedAt": "2026-12-17T12:26:00+09:00",
-  "notes": "Tampilkan seluruh nama anggota tim kerja sama di pesan WhatsApp & kirim ulang WA saat tiket selesai + pembersihan cache APK v1.8.",
+  "version": "4.21",
+  "releasedAt": "2026-12-17T12:36:00+09:00",
+  "notes": "Formulir otomatis khusus Rujukan SISRUTE (33 kolom data pasien, diagnosa, TTV, penunjang foto japri, terapi, petugas) saat kategori Sisrute dipilih + salin 1-klik.",
   "minApkVersion": "1.8",
   "apkVersion": "1.8",
   "apkVersionCode": 9,

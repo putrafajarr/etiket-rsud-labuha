@@ -189,8 +189,8 @@
           </div>
         </div>
 
-        <!-- Uraian Keluhan -->
-        <div>
+        <!-- Uraian Keluhan (Standar IT) -->
+        <div id="standardDescriptionWrap">
           <label
             class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center space-x-1.5">
             <span
@@ -201,6 +201,228 @@
           <textarea id="description" name="description" rows="3" required
             placeholder="Jelaskan kendala apa yang terjadi secara rinci (contoh: Printer cetak SEP macet / Komputer billing kasir mati / Aplikasi SIMRS error / Jaringan internet putus)..."
             class="w-full px-3.5 py-3 rounded-xl border border-slate-300 hover:border-sky-400 focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20 text-sm text-slate-800 shadow-sm outline-none transition"></textarea>
+        </div>
+
+        <!-- Form Khusus Rujukan SISRUTE (Otomatis muncul saat kategori Sisrute dipilih) -->
+        <div id="sisruteFormSection" class="hidden border-2 border-teal-200 bg-teal-50/40 rounded-2xl p-3.5 sm:p-5 space-y-4 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-teal-200/80">
+            <div class="flex items-center space-x-2">
+              <span class="w-6 h-6 rounded-full bg-teal-600 text-white flex items-center justify-center text-[11px] font-black shrink-0">4</span>
+              <div>
+                <h3 class="font-extrabold text-teal-950 text-xs sm:text-sm">Formulir Data Rujukan SISRUTE</h3>
+                <p class="text-[10.5px] text-teal-800">Lengkapi data pasien &amp; klinis rujukan. Kolom bertanda <span class="text-rose-600 font-bold">*</span> wajib diisi.</p>
+              </div>
+            </div>
+            <button type="button" onclick="copySisruteDraft()" class="px-2.5 py-1.5 bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-lg text-[11px] font-bold transition shadow-xs active:scale-95">
+              📋 Salin Teks
+            </button>
+          </div>
+
+          <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] text-amber-900 leading-relaxed">
+            📸 <b>Catatan Foto Penunjang:</b> Hasil Lab, EKG, &amp; Radiologi otomatis terisi <b>"foto japri"</b> (silakan kirim foto via WA ke petugas IT/SISRUTE, atau unggah 1 foto utama di bagian 5 di bawah).
+          </div>
+
+          <datalist id="sisruteTransportList">
+            <option value="Ambulans RSUD"></option>
+            <option value="Ambulans PSC 119"></option>
+            <option value="Kendaraan Pribadi"></option>
+          </datalist>
+          <datalist id="sisruteKesadaranList">
+            <option value="Compos Mentis"></option>
+            <option value="Apatis"></option>
+            <option value="Somnolen"></option>
+            <option value="Sopor"></option>
+            <option value="Coma"></option>
+          </datalist>
+
+          <!-- Grup A: Identitas Pasien -->
+          <div class="space-y-3">
+            <p class="text-[11px] font-extrabold text-teal-900 uppercase tracking-wider">A. Identitas Pasien</p>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">No Rm <span class="text-rose-500">*</span></label>
+                <input type="text" id="sis_no_rm" placeholder="Contoh: 12.34.56" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Nik</label>
+                <input type="text" id="sis_nik" inputmode="numeric" maxlength="20" placeholder="16 digit NIK" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">No Jkn</label>
+                <input type="text" id="sis_no_jkn" inputmode="numeric" maxlength="20" placeholder="Nomor kartu BPJS/JKN" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Nama pasien <span class="text-rose-500">*</span></label>
+                <input type="text" id="sis_nama_pasien" placeholder="Nama lengkap pasien" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Jenis kelamin</label>
+                <select id="sis_jk" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+                  <option value="">-- Pilih Jenis Kelamin --</option>
+                  <option value="Laki-laki">Laki-laki</option>
+                  <option value="Perempuan">Perempuan</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Tempat lahir</label>
+                <input type="text" id="sis_tempat_lahir" placeholder="Kota/Kabupaten lahir" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Tanggal lahir</label>
+                <input type="date" id="sis_tgl_lahir" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">No kontak pasien</label>
+                <input type="tel" id="sis_kontak_pasien" placeholder="08xxxxxxxxxx" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Alamat</label>
+              <textarea id="sis_alamat" rows="2" placeholder="Alamat lengkap / Desa / Kecamatan" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30"></textarea>
+            </div>
+          </div>
+
+          <!-- Grup B: Data Rujukan & Diagnosa -->
+          <div class="space-y-3 pt-2 border-t border-teal-200/70">
+            <p class="text-[11px] font-extrabold text-teal-900 uppercase tracking-wider">B. Data Rujukan &amp; Diagnosa</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">No Rujukan BPJS</label>
+                <input type="text" id="sis_no_rujukan" placeholder="Kosongkan / isi '-' jika belum ada" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Transportasi</label>
+                <input type="text" id="sis_transportasi" list="sisruteTransportList" placeholder="Ambulans RSUD / Kendaraan Pribadi..." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Diagnosa <span class="text-rose-500">*</span></label>
+                <input type="text" id="sis_diagnosa" placeholder="Diagnosa kerja / utama pasien" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Kode ICD</label>
+                <input type="text" id="sis_kode_icd" placeholder="Contoh: J18.9" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Alasan rujuk</label>
+                <input type="text" id="sis_alasan_rujuk" placeholder="Keterbatasan alat / butuh spesialis..." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Permintaan layanan</label>
+                <input type="text" id="sis_permintaan_layanan" placeholder="IGD / ICU / NICU / Rawat Inap / Poli..." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Faskes tujuan rujukan <span class="text-rose-500">*</span></label>
+              <input type="text" id="sis_faskes_tujuan" placeholder="Nama RS tujuan rujukan (mis. RSUD Chasan Boesoirie)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+            </div>
+          </div>
+
+          <!-- Grup C: Kondisi Klinis & Tanda Vital -->
+          <div class="space-y-3 pt-2 border-t border-teal-200/70">
+            <p class="text-[11px] font-extrabold text-teal-900 uppercase tracking-wider">C. Anamnesis &amp; Tanda Vital</p>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Anamnesis</label>
+              <textarea id="sis_anamnesis" rows="2" placeholder="Keluhan utama &amp; riwayat penyakit singkat" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30"></textarea>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div class="col-span-2 sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Kesadaran</label>
+                <input type="text" id="sis_kesadaran" list="sisruteKesadaranList" placeholder="Compos Mentis / Somnolen..." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div class="col-span-2 sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Gcs</label>
+                <input type="text" id="sis_gcs" placeholder="Contoh: E4 V5 M6 / 15" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Tekanan darah</label>
+                <input type="text" id="sis_td" placeholder="120/80 mmHg" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Frek nadi</label>
+                <input type="text" id="sis_nadi" placeholder="80 x/mnt" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Suhu</label>
+                <input type="text" id="sis_suhu" placeholder="36.5 °C" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Frek napas</label>
+                <input type="text" id="sis_napas" placeholder="20 x/mnt" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Nyeri</label>
+                <input type="text" id="sis_nyeri" placeholder="Skala 0-10 / Tidak ada" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Riwayat alergi</label>
+                <input type="text" id="sis_alergi" placeholder="Tidak ada / sebutkan alergi" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+          </div>
+
+          <!-- Grup D: Penunjang, Terapi & Petugas -->
+          <div class="space-y-3 pt-2 border-t border-teal-200/70">
+            <p class="text-[11px] font-extrabold text-teal-900 uppercase tracking-wider">D. Pemeriksaan Penunjang, Terapi &amp; Petugas</p>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Hasil Lab</label>
+                <input type="text" id="sis_hasil_lab" value="foto japri" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Hasil ekg</label>
+                <input type="text" id="sis_hasil_ekg" value="foto japri" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Hasil radio</label>
+                <input type="text" id="sis_hasil_radio" value="foto japri" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Terapi yang sudah diberikan</label>
+                <textarea id="sis_terapi" rows="2" placeholder="Obat / cairan infus / dosis yang sudah masuk" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30"></textarea>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Tindakan yang sudah diberikan</label>
+                <textarea id="sis_tindakan" rows="2" placeholder="Pemasangan IV line, O2, NGT, kateter, dll." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30"></textarea>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">Keterangan lain</label>
+              <textarea id="sis_keterangan" rows="2" placeholder="Catatan tambahan (opsional)" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:ring-2 focus:ring-teal-500/30"></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Nik petugas</label>
+                <input type="text" id="sis_nik_petugas" inputmode="numeric" maxlength="20" placeholder="NIK petugas pengirim rujukan" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Nama petugas <span class="text-rose-500">*</span></label>
+                <input type="text" id="sis_nama_petugas" placeholder="Nama petugas pengirim / dokter jaga" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Upload Foto dari Kamera HP / Galeri -->
@@ -315,8 +537,8 @@
     </div>
   </main>
 
-  <script src="/js/supabase-client.js?v=4.20"></script>
-  <script src="/js/lapor.js?v=4.20"></script>
+  <script src="/js/supabase-client.js?v=4.21"></script>
+  <script src="/js/lapor.js?v=4.21"></script>
   <script>
     lucide.createIcons();
     // Register Service Worker for PWA

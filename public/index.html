@@ -25,7 +25,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <!-- bcryptjs -->
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
-  <link rel="stylesheet" href="/css/custom.css?v=4.20">
+  <link rel="stylesheet" href="/css/custom.css?v=4.21">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
 
@@ -253,7 +253,7 @@
         <i data-lucide="log-out" class="w-4 h-4"></i>
         <span>Keluar dari Akun</span>
       </button>
-      <p id="appVersionBadgeDrawer" class="text-[10px] text-center text-slate-400 font-semibold mt-2">Versi Web v4.20</p>
+      <p id="appVersionBadgeDrawer" class="text-[10px] text-center text-slate-400 font-semibold mt-2">Versi Web v4.21</p>
     </div>
   </div>
 
@@ -321,7 +321,7 @@
           <span class="text-xs font-bold text-slate-700">Realtime WebSocket</span>
         </div>
         <p class="text-[10px] text-slate-400 mt-1">Terhubung ke Server RSUD Labuha</p>
-        <p id="appVersionBadgeSidebar" class="text-[10px] text-sky-700 font-bold mt-0.5">Versi Web v4.20</p>
+        <p id="appVersionBadgeSidebar" class="text-[10px] text-sky-700 font-bold mt-0.5">Versi Web v4.21</p>
       </div>
 
       <!-- Sidebar Logout Button -->
@@ -1264,8 +1264,11 @@
         </div>
 
         <div>
-          <h4 id="modalTitle" class="font-bold text-slate-800 text-sm"></h4>
-          <p id="modalDesc" class="text-xs text-slate-600 mt-1 leading-relaxed bg-sky-50/50 p-3 rounded-xl border border-sky-100"></p>
+          <div class="flex items-center justify-between gap-2">
+            <h4 id="modalTitle" class="font-bold text-slate-800 text-sm"></h4>
+            <button type="button" onclick="copyModalDescText()" class="px-2.5 py-1 bg-sky-100 hover:bg-sky-200 text-sky-800 border border-sky-200 rounded-lg text-[10px] font-bold transition shrink-0">📋 Salin Teks</button>
+          </div>
+          <p id="modalDesc" class="text-xs text-slate-600 mt-1 leading-relaxed bg-sky-50/50 p-3 rounded-xl border border-sky-100 whitespace-pre-line"></p>
         </div>
 
         <!-- Lampiran Foto Kendala & Foto Bukti Penyelesaian -->
@@ -2031,12 +2034,12 @@
     </div>
   </div>
 
-  <script src="/js/qrcode.min.js?v=4.20"></script>
-  <script src="/js/jsqr.min.js?v=4.20"></script>
-  <script src="/js/bcrypt.min.js?v=4.20"></script>
-  <script src="/js/supabase-client.js?v=4.20"></script>
-  <script src="/js/sound.js?v=4.20"></script>
-  <script src="/js/app.js?v=4.20"></script>
+  <script src="/js/qrcode.min.js?v=4.21"></script>
+  <script src="/js/jsqr.min.js?v=4.21"></script>
+  <script src="/js/bcrypt.min.js?v=4.21"></script>
+  <script src="/js/supabase-client.js?v=4.21"></script>
+  <script src="/js/sound.js?v=4.21"></script>
+  <script src="/js/app.js?v=4.21"></script>
 </body>
 </html>
 

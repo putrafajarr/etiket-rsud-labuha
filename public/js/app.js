@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.20';
+const APP_WEB_VERSION = '4.21';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
@@ -4487,7 +4487,7 @@ function loadTechnicianTickets() {
       </div>
       <div>
         <h3 class="font-bold text-slate-800 text-sm">${esc(t.title)}</h3>
-        <p class="text-xs text-slate-500 mt-1">${esc(t.description)}</p>
+        <p class="text-xs text-slate-500 mt-1 whitespace-pre-line line-clamp-6">${esc(t.description)}</p>
       </div>
       <div class="p-3 bg-slate-50 rounded-xl text-xs space-y-1">
         <p><strong>🏥 Lokasi:</strong> ${esc(t.room_name)}</p>
@@ -4793,6 +4793,20 @@ async function copyImageDataUrlToClipboard(imgDataUrl) {
   } catch (e) {
     return false;
   }
+}
+
+async function copyModalDescText() {
+  const raw = String(selectedTicketForModal?.description || document.getElementById('modalDesc')?.textContent || '').trim();
+  if (!raw) return;
+  await copyTextSafe(raw);
+  Swal.fire({
+    toast: true,
+    position: 'top-end',
+    icon: 'success',
+    title: 'Teks rincian / data disalin!',
+    showConfirmButton: false,
+    timer: 2000
+  });
 }
 
 async function copyTextSafe(text) {
@@ -5437,7 +5451,7 @@ async function exportExcel() {
       loadAppSettings(),
       ensureTicketPhotosForExport(tickets),
       (!window.ExcelJS && typeof window.ensureScriptLoaded === 'function')
-        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.20')
+        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.21')
         : Promise.resolve()
     ]);
     if (!window.ExcelJS) {
