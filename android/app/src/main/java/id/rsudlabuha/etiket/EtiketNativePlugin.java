@@ -3,18 +3,23 @@ package id.rsudlabuha.etiket;
 import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import androidx.core.content.pm.PackageInfoCompat;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.PowerManager;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.WebView;
@@ -32,6 +37,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 
 @CapacitorPlugin(
     name = "EtiketNative",
@@ -276,6 +282,108 @@ public class EtiketNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void saveImageToDevice(PluginCall call) {
+        String rawName = call.getString("filename", "Foto-ETIKET.jpg");
+        String safeName = new File(rawName != null && !rawName.trim().isEmpty() ? rawName.trim() : "Foto-ETIKET.jpg").getName();
+        String base64 = call.getString("base64", "");
+        String mimeType = call.getString("mimeType", "image/jpeg");
+
+        if (base64 == null || base64.trim().isEmpty()) {
+            call.reject("Data foto kosong");
+            return;
+        }
+
+        String safeMime = (mimeType != null && mimeType.startsWith("image/")) ? mimeType.trim().toLowerCase() : "image/jpeg";
+        String lowerName = safeName.toLowerCase();
+        if (!lowerName.endsWith(".jpg") && !lowerName.endsWith(".jpeg") && !lowerName.endsWith(".png") && !lowerName.endsWith(".webp")) {
+            safeName += safeMime.contains("png") ? ".png" : (safeMime.contains("webp") ? ".webp" : ".jpg");
+        }
+
+        try {
+            String pureBase64 = base64.contains(",") ? base64.substring(base64.indexOf(',') + 1) : base64;
+            byte[] bytes = Base64.decode(pureBase64, Base64.DEFAULT);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver resolver = getContext().getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
+                values.put(MediaStore.Images.Media.MIME_TYPE, safeMime);
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/SIM-ETIKET");
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                Uri itemUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (itemUri != null) {
+                    try (OutputStream os = resolver.openOutputStream(itemUri)) {
+                        if (os == null) throw new Exception("Stream MediaStore gagal dibuka");
+                        os.write(bytes);
+                        os.flush();
+                    }
+                    values.clear();
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0);
+                    resolver.update(itemUri, values, null, null);
+
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("savedToGallery", true);
+                    ret.put("folder", "Pictures/SIM-ETIKET");
+                    ret.put("filename", safeName);
+                    ret.put("uri", itemUri.toString());
+                    call.resolve(ret);
+                    return;
+                }
+            }
+
+            File picturesDir = getContext().getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+            if (picturesDir == null) picturesDir = getContext().getCacheDir();
+            if (!picturesDir.exists()) picturesDir.mkdirs();
+            File outFile = new File(picturesDir, safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(bytes);
+                fos.flush();
+            }
+
+            try {
+                MediaScannerConnection.scanFile(
+                    getContext(),
+                    new String[] { outFile.getAbsolutePath() },
+                    new String[] { safeMime },
+                    null
+                );
+            } catch (Exception ignored) {}
+
+            Uri uri = FileProvider.getUriForFile(
+                getContext(),
+                getContext().getPackageName() + ".fileprovider",
+                outFile
+            );
+            final String finalSafeName = safeName;
+            final String finalMime = safeMime;
+            getActivity().runOnUiThread(() -> {
+                Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                viewIntent.setDataAndType(uri, finalMime);
+                viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType(finalMime);
+                shareIntent.putExtra(Intent.EXTRA_STREAM, uri);
+                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                Intent chooser = Intent.createChooser(shareIntent, "Simpan atau Buka " + finalSafeName);
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { viewIntent });
+                getActivity().startActivity(chooser);
+            });
+
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("savedToGallery", false);
+            ret.put("filename", safeName);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Gagal menyimpan foto: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
     public void printHtml(PluginCall call) {
         String html = call.getString("html", "");
         String title = call.getString("title", "Dokumen SIM-ETIKET RSUD Labuha");
@@ -420,14 +528,16 @@ public class EtiketNativePlugin extends Plugin {
             PackageInfo pInfo = pm.getPackageInfo(getContext().getPackageName(), 0);
             long versionCode = PackageInfoCompat.getLongVersionCode(pInfo);
             ret.put("packageName", getContext().getPackageName());
-            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "1.7");
+            ret.put("versionName", pInfo.versionName != null ? pInfo.versionName : "1.9");
             ret.put("versionCode", versionCode);
             ret.put("hasWhatsAppPhotoShare", true);
+            ret.put("hasImageSave", true);
         } catch (Exception e) {
             ret.put("packageName", getContext().getPackageName());
-            ret.put("versionName", "1.7");
-            ret.put("versionCode", 8);
+            ret.put("versionName", "1.9");
+            ret.put("versionCode", 10);
             ret.put("hasWhatsAppPhotoShare", true);
+            ret.put("hasImageSave", true);
         }
         call.resolve(ret);
     }

@@ -1,12 +1,12 @@
 {
-  "version": "4.21",
-  "releasedAt": "2026-12-17T12:36:00+09:00",
-  "notes": "Formulir otomatis khusus Rujukan SISRUTE (33 kolom data pasien, diagnosa, TTV, penunjang foto japri, terapi, petugas) saat kategori Sisrute dipilih + salin 1-klik.",
-  "minApkVersion": "1.8",
-  "apkVersion": "1.8",
-  "apkVersionCode": 9,
+  "version": "4.22",
+  "releasedAt": "2026-12-17T12:52:00+09:00",
+  "notes": "Salin nilai per kolom SISRUTE di detail tiket, unggah foto penunjang opsional (Lab/EKG/Radiologi atau Japri WA), serta tombol Unduh Foto ke Galeri/perangkat di Website & APK v1.9.",
+  "minApkVersion": "1.9",
+  "apkVersion": "1.9",
+  "apkVersionCode": 10,
   "forceApkUpdate": true,
   "apkUrl": "https://raw.githubusercontent.com/putrafajarr/etiket-rsud-labuha/main/public/downloads/ETIKET-RSUD-LABUHA.apk",
   "apkFallbackUrl": "https://etiket-rsud-labuha.etiket-itrsudlabuha.workers.dev/downloads/ETIKET-RSUD-LABUHA.apk",
-  "apkNotes": "APK v1.8 membersihkan cache WebView lama secara otomatis dan menyertakan kerja sama tim, kirim ulang WA saat tiket selesai, serta button kustom {aksi} di bundel offline & online."
+  "apkNotes": "APK v1.9 mendukung simpan foto kendala & penunjang langsung ke Galeri HP (Pictures/SIM-ETIKET) selain pembersihan cache otomatis dan kerja sama tim."
 }

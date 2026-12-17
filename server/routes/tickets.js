@@ -285,7 +285,12 @@ router.get('/:identifier', async (req, res) => {
 });
 
 // POST create new ticket (Jalur 1 Web/QR, Jalur 2 Mobile App, Jalur 3 Bot)
-router.post('/', upload.single('photo'), async (req, res) => {
+router.post('/', upload.fields([
+  { name: 'photo', maxCount: 1 },
+  { name: 'sis_photo_lab', maxCount: 1 },
+  { name: 'sis_photo_ekg', maxCount: 1 },
+  { name: 'sis_photo_radio', maxCount: 1 }
+]), async (req, res) => {
   try {
     const {
       room_id, category_id, asset_id,
@@ -293,10 +298,10 @@ router.post('/', upload.single('photo'), async (req, res) => {
       title, description, priority = 'medium', channel = 'web_qr'
     } = req.body;
 
-    const finalDescription = (description || '').trim();
-    const finalTitle = (title && title.trim()) ? title.trim() : (finalDescription.length > 70 ? finalDescription.substring(0, 70) + '...' : finalDescription || 'Laporan Kendala IT');
+    const rawDesc = (description || '').trim();
+    const finalTitle = (title && title.trim()) ? title.trim() : (rawDesc.length > 70 ? rawDesc.substring(0, 70) + '...' : rawDesc || 'Laporan Kendala IT');
 
-    if (!room_id || !reporter_name || !reporter_phone || !finalDescription) {
+    if (!room_id || !reporter_name || !reporter_phone || !rawDesc) {
       return res.status(400).json({ error: 'Ruangan, Nama Pelapor, No. WhatsApp, dan Rincian kendala wajib diisi' });
     }
 
@@ -316,7 +321,29 @@ router.post('/', upload.single('photo'), async (req, res) => {
     }
 
     const ticket_no = await generateTicketNumber();
-    const photo_url = req.file ? `/uploads/${req.file.filename}` : null;
+    const fMap = req.files || {};
+    const mainFile = (fMap.photo && fMap.photo[0]) || req.file || null;
+    const labFile = fMap.sis_photo_lab && fMap.sis_photo_lab[0];
+    const ekgFile = fMap.sis_photo_ekg && fMap.sis_photo_ekg[0];
+    const radioFile = fMap.sis_photo_radio && fMap.sis_photo_radio[0];
+
+    const mainUrl = mainFile ? `/uploads/${mainFile.filename}` : null;
+    const labUrl = labFile ? `/uploads/${labFile.filename}` : null;
+    const ekgUrl = ekgFile ? `/uploads/${ekgFile.filename}` : null;
+    const radioUrl = radioFile ? `/uploads/${radioFile.filename}` : null;
+    const photo_url = mainUrl || labUrl || ekgUrl || radioUrl || null;
+
+    const extraAttachmentLines = [];
+    if (mainUrl && (labUrl || ekgUrl || radioUrl)) {
+      extraAttachmentLines.push(`- Foto Utama / Kendala : ${mainUrl}`);
+    }
+    if (labUrl) extraAttachmentLines.push(`- Foto Hasil Lab : ${labUrl}`);
+    if (ekgUrl) extraAttachmentLines.push(`- Foto Hasil EKG : ${ekgUrl}`);
+    if (radioUrl) extraAttachmentLines.push(`- Foto Hasil Radiologi : ${radioUrl}`);
+
+    const finalDescription = extraAttachmentLines.length > 0
+      ? `${rawDesc}\n\nLampiran Foto Penunjang :\n${extraAttachmentLines.join('\n')}`
+      : rawDesc;
 
     let asset_name = null;
     if (asset_id) {

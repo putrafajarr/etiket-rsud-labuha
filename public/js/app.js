@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.21';
+const APP_WEB_VERSION = '4.22';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
@@ -460,7 +460,7 @@ async function promptMandatoryApkUpdate(info, apkState) {
 
 function updateUiVersionBadges(apkState = null) {
   const verLabel = apkState && apkState.isApk
-    ? `Web v${APP_WEB_VERSION} • APK v${apkState.versionName || '1.8'}`
+    ? `Web v${APP_WEB_VERSION} • APK v${apkState.versionName || '1.9'}`
     : `Web v${APP_WEB_VERSION}`;
   ['appVersionBadgeDrawer', 'appVersionBadgeSidebar'].forEach(id => {
     const el = document.getElementById(id);
@@ -3456,24 +3456,40 @@ async function openTicketModal(ticketId) {
       modalCreatedAtEl.textContent = `🕒 ${fullText}`;
     }
     document.getElementById('modalTitle').textContent = selectedTicketForModal.title;
-    document.getElementById('modalDesc').textContent = selectedTicketForModal.description;
+    renderModalDescription(selectedTicketForModal);
 
-    // Populate Photos (Foto Kendala & Foto Bukti Penyelesaian)
+    // Populate Photos (Foto Kendala, Foto Penunjang Upload, & Foto Bukti Penyelesaian)
     const photosSection = document.getElementById('modalPhotosSection');
     const issuePhotoWrap = document.getElementById('modalIssuePhotoWrap');
     const issuePhotoImg = document.getElementById('modalIssuePhoto');
+    const issuePhotoLabel = document.getElementById('modalIssuePhotoLabel');
     const issuePhotoLink = document.getElementById('modalIssuePhotoLink');
     const proofPhotoWrap = document.getElementById('modalProofPhotoWrap');
     const proofPhotoImg = document.getElementById('modalProofPhotoPreview');
     const proofPhotoLink = document.getElementById('modalProofPhotoLink');
+    const extraPhotosWrap = document.getElementById('modalExtraPhotosWrap');
+
+    const ticketUploadPhotos = extractUploadedTicketPhotos(selectedTicketForModal);
+    const primaryIssuePhoto = ticketUploadPhotos[0] || null;
+    const extraIssuePhotos = ticketUploadPhotos.slice(1);
+    window._modalUploadedPhotos = {
+      issue: primaryIssuePhoto,
+      proof: selectedTicketForModal.proof_photo_url
+        ? { label: 'Foto Bukti Penyelesaian', url: selectedTicketForModal.proof_photo_url }
+        : null,
+      extra: extraIssuePhotos
+    };
 
     let anyPhoto = false;
-    if (selectedTicketForModal.photo_url && issuePhotoWrap && issuePhotoImg) {
-      issuePhotoImg.src = selectedTicketForModal.photo_url;
+    if (primaryIssuePhoto && issuePhotoWrap && issuePhotoImg) {
+      issuePhotoImg.src = primaryIssuePhoto.url;
+      if (issuePhotoLabel) {
+        issuePhotoLabel.textContent = primaryIssuePhoto.label || '📷 Foto Kendala dari Pelapor';
+      }
       if (issuePhotoLink) {
         issuePhotoLink.onclick = (e) => {
           e.preventDefault();
-          openImageLightbox(selectedTicketForModal.photo_url, 'Foto Kendala - ' + selectedTicketForModal.ticket_no);
+          openImageLightbox(primaryIssuePhoto.url, `${primaryIssuePhoto.label || 'Foto Kendala'} - ${selectedTicketForModal.ticket_no}`);
         };
       }
       issuePhotoWrap.classList.remove('hidden');
@@ -3494,6 +3510,30 @@ async function openTicketModal(ticketId) {
       anyPhoto = true;
     } else if (proofPhotoWrap) {
       proofPhotoWrap.classList.add('hidden');
+    }
+
+    if (extraPhotosWrap) {
+      extraPhotosWrap.innerHTML = '';
+      if (extraIssuePhotos.length > 0) {
+        extraIssuePhotos.forEach((pItem, idx) => {
+          const card = document.createElement('div');
+          card.className = 'bg-slate-50 p-2.5 rounded-xl border border-slate-200 space-y-1.5';
+          card.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-teal-700 truncate">${esc(pItem.label)}</span>
+              <button type="button" onclick="downloadModalPhoto(${idx}, this)" class="px-2 py-0.5 bg-sky-600 hover:bg-sky-700 text-white rounded-md text-[10px] font-bold transition shadow-xs shrink-0">⬇️ Unduh Foto</button>
+            </div>
+            <button type="button" onclick="openModalExtraLightbox(${idx})" class="block w-full text-left cursor-zoom-in">
+              <img src="${esc(pItem.url)}" alt="${esc(pItem.label)}" class="w-full max-h-56 object-contain rounded-lg bg-white border border-slate-100">
+            </button>
+          `;
+          extraPhotosWrap.appendChild(card);
+        });
+        extraPhotosWrap.classList.remove('hidden');
+        anyPhoto = true;
+      } else {
+        extraPhotosWrap.classList.add('hidden');
+      }
     }
 
     if (photosSection) {
@@ -3599,25 +3639,11 @@ async function openImageLightbox(src, caption) {
     denyButtonColor: '#059669'
   });
   if (res.isDenied) {
-    try {
-      const resp = await fetch(src);
-      const blob = await resp.blob();
-      const filename = `Foto-${(selectedTicketForModal && selectedTicketForModal.ticket_no) || 'etiket'}.jpg`;
-      if (typeof window.downloadQrPng === 'function' && String(src).startsWith('data:image/')) {
-        await window.downloadQrPng(src, filename);
-      } else {
-        const blobUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-      }
-    } catch (e) {
-      Swal.fire('Info', 'Gambar gagal diunduh otomatis.', 'info');
-    }
+    const cleanBase = String(caption || `Foto-${(selectedTicketForModal && selectedTicketForModal.ticket_no) || 'etiket'}`)
+      .replace(/[^\w\s.-]+/g, ' ')
+      .trim()
+      .replace(/\s+/g, '-');
+    await downloadTicketPhoto(src, cleanBase || 'Foto-ETIKET');
   }
 }
 
@@ -4487,7 +4513,7 @@ function loadTechnicianTickets() {
       </div>
       <div>
         <h3 class="font-bold text-slate-800 text-sm">${esc(t.title)}</h3>
-        <p class="text-xs text-slate-500 mt-1 whitespace-pre-line line-clamp-6">${esc(t.description)}</p>
+        <p class="text-xs text-slate-500 mt-1 whitespace-pre-line line-clamp-6">${esc(stripAttachmentFooterFromDesc(t.description).cleanDesc)}</p>
       </div>
       <div class="p-3 bg-slate-50 rounded-xl text-xs space-y-1">
         <p><strong>🏥 Lokasi:</strong> ${esc(t.room_name)}</p>
@@ -4795,18 +4821,296 @@ async function copyImageDataUrlToClipboard(imgDataUrl) {
   }
 }
 
+function stripAttachmentFooterFromDesc(rawDesc) {
+  const full = String(rawDesc || '');
+  const markerRe = /\n*Lampiran Foto Penunjang\s*:\s*\n([\s\S]*)$/i;
+  const match = full.match(markerRe);
+  const attachments = [];
+  let cleanDesc = full;
+  if (match) {
+    const blockLines = String(match[1] || '').split(/\r?\n/);
+    let allValid = true;
+    for (const ln of blockLines) {
+      const trimmed = ln.trim();
+      if (!trimmed) continue;
+      const m = trimmed.match(/^-?\s*(Foto [^:\n]+?)\s*:\s*((?:https?:\/\/|data:image\/|\/uploads\/)\S+)$/i);
+      if (m) {
+        attachments.push({ label: m[1].trim(), url: m[2].trim() });
+      } else {
+        allValid = false;
+        break;
+      }
+    }
+    if (allValid && attachments.length > 0) {
+      cleanDesc = full.slice(0, match.index).trim();
+    }
+  }
+  return { cleanDesc, attachments };
+}
+
+function extractUploadedTicketPhotos(ticket) {
+  const result = [];
+  const seenUrls = new Set();
+  const { attachments } = stripAttachmentFooterFromDesc(ticket?.description || '');
+  const attachMap = new Map();
+  attachments.forEach(a => {
+    if (a.url && !attachMap.has(a.url)) attachMap.set(a.url, a.label);
+  });
+
+  if (ticket && ticket.photo_url) {
+    const primaryUrl = String(ticket.photo_url).trim();
+    seenUrls.add(primaryUrl);
+    result.push({
+      label: attachMap.get(primaryUrl) || '📷 Foto Kendala dari Pelapor',
+      url: primaryUrl
+    });
+  }
+
+  attachments.forEach(a => {
+    if (a.url && !seenUrls.has(a.url)) {
+      seenUrls.add(a.url);
+      result.push({ label: `📸 ${a.label}`, url: a.url });
+    }
+  });
+  return result;
+}
+
+function parseStructuredTicketFields(rawDesc) {
+  const { cleanDesc } = stripAttachmentFooterFromDesc(rawDesc);
+  const lines = String(cleanDesc || '').split(/\r?\n/);
+  const fields = [];
+  let matchedLineCount = 0;
+  let nonEmptyCount = 0;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    nonEmptyCount += 1;
+    const m = rawLine.match(/^\s*([A-Za-z0-9][A-Za-z0-9 ()\/._-]{1,48}?)\s*:\s*(.*)$/);
+    const keyCandidate = m ? m[1].trim() : '';
+    const isLikelyNonField = !m || /^(https?|ftp)$/i.test(keyCandidate) || /^\d{1,2}$/.test(keyCandidate);
+    if (!isLikelyNonField) {
+      matchedLineCount += 1;
+      fields.push({ label: keyCandidate, value: String(m[2] ?? '').trim() });
+    } else if (fields.length > 0) {
+      const prev = fields[fields.length - 1];
+      prev.value = prev.value ? `${prev.value}\n${trimmed}` : trimmed;
+    }
+  }
+
+  const hasSisruteHint = fields.some(f => /^(no\s*rm|nama\s*pasien|diagnosa|faskes\s*tujuan)/i.test(f.label));
+  const isStructured = fields.length >= 3 && (hasSisruteHint || matchedLineCount >= Math.max(3, Math.ceil(nonEmptyCount * 0.4)));
+  return { isStructured, fields, cleanDesc };
+}
+
+function renderModalDescription(ticket) {
+  const modalDescEl = document.getElementById('modalDesc');
+  const fieldsWrap = document.getElementById('modalDescFields');
+  const parsed = parseStructuredTicketFields(ticket?.description || '');
+  window._modalStructuredFields = parsed.fields;
+  window._modalCleanDescText = parsed.cleanDesc;
+
+  if (modalDescEl) {
+    modalDescEl.textContent = parsed.cleanDesc;
+  }
+
+  if (!fieldsWrap) return;
+  if (!parsed.isStructured) {
+    fieldsWrap.innerHTML = '';
+    fieldsWrap.classList.add('hidden');
+    if (modalDescEl) modalDescEl.classList.remove('hidden');
+    return;
+  }
+
+  if (modalDescEl) modalDescEl.classList.add('hidden');
+  fieldsWrap.classList.remove('hidden');
+
+  const isWideField = (label, value) => {
+    const lower = label.toLowerCase();
+    return lower.includes('alamat')
+      || lower.includes('diagnosa')
+      || lower.includes('alasan')
+      || lower.includes('faskes')
+      || lower.includes('anamnesis')
+      || lower.includes('terapi')
+      || lower.includes('tindakan')
+      || lower.includes('keterangan')
+      || String(value || '').length > 42
+      || String(value || '').includes('\n');
+  };
+
+  fieldsWrap.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-1.5 px-1">
+      <span class="text-[10.5px] font-bold text-sky-900">📋 ${parsed.fields.length} Kolom Data — klik <b>Salin</b> pada masing-masing kolom</span>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+      ${parsed.fields.map((f, idx) => {
+        const spanClass = isWideField(f.label, f.value) ? 'sm:col-span-2' : '';
+        const isPlaceholder = !f.value || f.value === '-';
+        return `
+          <div class="${spanClass} bg-white rounded-lg border border-sky-200/80 px-2.5 py-2 flex items-start justify-between gap-2 min-w-0">
+            <div class="min-w-0 flex-1">
+              <span class="block text-[10px] font-bold text-slate-500 uppercase tracking-wide truncate">${esc(f.label)}</span>
+              <span class="block text-xs font-semibold ${isPlaceholder ? 'text-slate-400' : 'text-slate-800'} break-words whitespace-pre-line select-all mt-0.5">${esc(f.value || '-')}</span>
+            </div>
+            <button type="button" onclick="copySingleModalField(this, ${idx})" class="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[10px] font-bold transition shrink-0 active:scale-95" title="Salin nilai ${esc(f.label)}">
+              📋 Salin
+            </button>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+async function copySingleModalField(btnEl, idx) {
+  const list = window._modalStructuredFields || [];
+  const item = list[idx];
+  if (!item) return;
+  const val = String(item.value ?? '');
+  await copyTextSafe(val);
+  if (btnEl) {
+    if (!btnEl.dataset.origHtml) btnEl.dataset.origHtml = btnEl.innerHTML;
+    btnEl.innerHTML = '✓ Disalin';
+    btnEl.classList.remove('bg-sky-50', 'hover:bg-sky-100', 'text-sky-800', 'border-sky-200');
+    btnEl.classList.add('bg-emerald-600', 'text-white', 'border-emerald-700');
+    clearTimeout(btnEl._copyResetTimer);
+    btnEl._copyResetTimer = setTimeout(() => {
+      btnEl.innerHTML = btnEl.dataset.origHtml || '📋 Salin';
+      btnEl.classList.remove('bg-emerald-600', 'text-white', 'border-emerald-700');
+      btnEl.classList.add('bg-sky-50', 'hover:bg-sky-100', 'text-sky-800', 'border-sky-200');
+    }, 1500);
+  }
+  Swal.fire({
+    toast: true,
+    position: 'top-end',
+    icon: 'success',
+    title: `Disalin: ${item.label}`,
+    showConfirmButton: false,
+    timer: 1400
+  });
+}
+
 async function copyModalDescText() {
-  const raw = String(selectedTicketForModal?.description || document.getElementById('modalDesc')?.textContent || '').trim();
+  const raw = String(window._modalCleanDescText || selectedTicketForModal?.description || document.getElementById('modalDesc')?.textContent || '').trim();
   if (!raw) return;
   await copyTextSafe(raw);
   Swal.fire({
     toast: true,
     position: 'top-end',
     icon: 'success',
-    title: 'Teks rincian / data disalin!',
+    title: 'Semua rincian tiket disalin!',
     showConfirmButton: false,
     timer: 2000
   });
+}
+
+async function blobToPureBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const str = String(reader.result || '');
+      resolve(str.includes(',') ? str.split(',')[1] : str);
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca data gambar'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function downloadTicketPhoto(src, filenameBase, triggerBtn = null) {
+  if (!src) return;
+  const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.innerHTML = '⏳ Mengunduh...';
+  }
+  try {
+    let blob;
+    if (String(src).startsWith('data:image/')) {
+      const parts = String(src).split(',');
+      const mimeMatch = (parts[0] || '').match(/data:([^;]+);base64/i);
+      const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+      const bin = atob(parts[1] || '');
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      blob = new Blob([bytes], { type: mime });
+    } else {
+      const resp = await fetch(src);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      blob = await resp.blob();
+    }
+
+    const mime = (blob.type && blob.type.startsWith('image/')) ? blob.type : 'image/jpeg';
+    const ext = mime.includes('png') ? 'png' : (mime.includes('webp') ? 'webp' : 'jpg');
+    const cleanBase = String(filenameBase || 'Foto-ETIKET')
+      .replace(/[^\w.-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+    const safeName = /\.(jpe?g|png|webp)$/i.test(cleanBase) ? cleanBase : `${cleanBase || 'Foto-ETIKET'}.${ext}`;
+
+    const nativePlugin = window.Capacitor?.Plugins?.EtiketNative;
+    if (nativePlugin) {
+      const base64 = await blobToPureBase64(blob);
+      if (typeof nativePlugin.saveImageToDevice === 'function') {
+        const res = await nativePlugin.saveImageToDevice({ filename: safeName, mimeType: mime, base64 });
+        if (triggerBtn) triggerBtn.innerHTML = '✓ Tersimpan';
+        Swal.fire({
+          toast: true,
+          position: 'top-end',
+          icon: 'success',
+          title: res?.savedToGallery ? `Foto disimpan ke Galeri (${safeName})` : `Foto diekspor (${safeName})`,
+          showConfirmButton: false,
+          timer: 2500
+        });
+        return;
+      }
+      if (typeof nativePlugin.exportBase64File === 'function') {
+        await nativePlugin.exportBase64File({ filename: safeName, mimeType: mime, base64 });
+        if (triggerBtn) triggerBtn.innerHTML = '✓ Diekspor';
+        return;
+      }
+    }
+
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+    if (triggerBtn) triggerBtn.innerHTML = '✓ Diunduh';
+  } catch (err) {
+    console.warn('downloadTicketPhoto error:', err);
+    Swal.fire('Gagal Mengunduh Foto', err.message || 'Coba buka foto lalu tekan simpan.', 'error');
+  } finally {
+    if (triggerBtn) {
+      setTimeout(() => {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = origHtml || '⬇️ Unduh Foto';
+      }, 1600);
+    }
+  }
+}
+
+async function downloadModalPhoto(target, triggerBtn) {
+  const photos = window._modalUploadedPhotos || {};
+  const tNo = (selectedTicketForModal && selectedTicketForModal.ticket_no) || 'etiket';
+  let item = null;
+  if (target === 'issue') item = photos.issue;
+  else if (target === 'proof') item = photos.proof;
+  else if (typeof target === 'number' && Array.isArray(photos.extra)) item = photos.extra[target];
+  if (!item || !item.url) return;
+  const labelSlug = String(item.label || 'Foto').replace(/[^\w\s-]+/g, '').trim();
+  await downloadTicketPhoto(item.url, `Foto-${tNo}-${labelSlug}`, triggerBtn);
+}
+
+function openModalExtraLightbox(idx) {
+  const photos = window._modalUploadedPhotos || {};
+  const item = Array.isArray(photos.extra) ? photos.extra[idx] : null;
+  if (!item || !item.url) return;
+  const tNo = (selectedTicketForModal && selectedTicketForModal.ticket_no) || '';
+  openImageLightbox(item.url, `${item.label}${tNo ? ' - ' + tNo : ''}`);
 }
 
 async function copyTextSafe(text) {

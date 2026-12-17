@@ -722,10 +722,25 @@
       ? fields.title.trim()
       : (description.length > 75 ? description.substring(0, 75) + '...' : description);
 
-    let photoUrl = fields.photo_url || null;
-    if (files.photo) {
-      photoUrl = await uploadCompressedImageToStorage(files.photo, 'complaints');
+    const [uploadedMainPhoto, uploadedLabPhoto, uploadedEkgPhoto, uploadedRadioPhoto] = await Promise.all([
+      files.photo ? uploadCompressedImageToStorage(files.photo, 'complaints') : Promise.resolve(null),
+      files.sis_photo_lab ? uploadCompressedImageToStorage(files.sis_photo_lab, 'complaints') : Promise.resolve(null),
+      files.sis_photo_ekg ? uploadCompressedImageToStorage(files.sis_photo_ekg, 'complaints') : Promise.resolve(null),
+      files.sis_photo_radio ? uploadCompressedImageToStorage(files.sis_photo_radio, 'complaints') : Promise.resolve(null)
+    ]);
+
+    const photoUrl = uploadedMainPhoto || uploadedLabPhoto || uploadedEkgPhoto || uploadedRadioPhoto || fields.photo_url || null;
+    const extraAttachmentLines = [];
+    if (uploadedMainPhoto && (uploadedLabPhoto || uploadedEkgPhoto || uploadedRadioPhoto)) {
+      extraAttachmentLines.push(`- Foto Utama / Kendala : ${uploadedMainPhoto}`);
     }
+    if (uploadedLabPhoto) extraAttachmentLines.push(`- Foto Hasil Lab : ${uploadedLabPhoto}`);
+    if (uploadedEkgPhoto) extraAttachmentLines.push(`- Foto Hasil EKG : ${uploadedEkgPhoto}`);
+    if (uploadedRadioPhoto) extraAttachmentLines.push(`- Foto Hasil Radiologi : ${uploadedRadioPhoto}`);
+
+    const finalDescription = extraAttachmentLines.length > 0
+      ? `${description}\n\nLampiran Foto Penunjang :\n${extraAttachmentLines.join('\n')}`
+      : description;
 
     const slaHoursMap = {
       critical: parseFloat(settings.sla_critical_hours) || 1,
@@ -763,7 +778,7 @@
             reporter_email: reporterEmail,
             reporter_role: reporterRole,
             title,
-            description,
+            description: finalDescription,
             photo_url: photoUrl,
             priority,
             channel,

@@ -219,7 +219,7 @@
           </div>
 
           <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] text-amber-900 leading-relaxed">
-            📸 <b>Catatan Foto Penunjang:</b> Hasil Lab, EKG, &amp; Radiologi otomatis terisi <b>"foto japri"</b> (silakan kirim foto via WA ke petugas IT/SISRUTE, atau unggah 1 foto utama di bagian 5 di bawah).
+            📸 <b>Foto Penunjang (Opsional):</b> Hasil Lab, EKG, &amp; Radiologi secara default bernilai <b>"foto japri"</b> (kirim lewat WA), atau Anda bisa langsung klik <b>📤 Upload Foto</b> di masing-masing kolom untuk mengunggah gambarnya langsung ke tiket.
           </div>
 
           <datalist id="sisruteTransportList">
@@ -382,17 +382,64 @@
           <div class="space-y-3 pt-2 border-t border-teal-200/70">
             <p class="text-[11px] font-extrabold text-teal-900 uppercase tracking-wider">D. Pemeriksaan Penunjang, Terapi &amp; Petugas</p>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">Hasil Lab</label>
-                <input type="text" id="sis_hasil_lab" value="foto japri" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+              <!-- Hasil Lab -->
+              <div class="bg-white/80 p-2.5 rounded-xl border border-teal-200/80 space-y-2">
+                <div class="flex items-center justify-between gap-1.5">
+                  <label class="text-[11px] font-bold text-slate-700">Hasil Lab</label>
+                  <div class="flex items-center gap-1">
+                    <button type="button" id="sis_btn_japri_lab" onclick="clearSisruteAttachment('lab')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 transition">📲 Japri</button>
+                    <button type="button" id="sis_btn_upload_lab" onclick="document.getElementById('sis_file_lab').click()" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition">📤 Upload</button>
+                  </div>
+                </div>
+                <input type="file" id="sis_file_lab" accept="image/*" class="hidden" onchange="previewSisruteAttachment('lab', this)">
+                <input type="text" id="sis_hasil_lab" value="foto japri" placeholder="foto japri / catatan Lab" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+                <div id="sis_preview_wrap_lab" class="hidden flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg p-1.5">
+                  <img id="sis_preview_img_lab" src="" alt="Preview Lab" class="w-11 h-11 object-cover rounded border border-emerald-300 shrink-0 bg-white">
+                  <div class="min-w-0 flex-1">
+                    <span class="block text-[10px] font-bold text-emerald-800 truncate" id="sis_file_name_lab">Foto Lab siap upload</span>
+                    <button type="button" onclick="clearSisruteAttachment('lab')" class="text-[10px] text-rose-700 font-bold hover:underline">× Hapus / pakai Japri</button>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">Hasil ekg</label>
-                <input type="text" id="sis_hasil_ekg" value="foto japri" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+
+              <!-- Hasil EKG -->
+              <div class="bg-white/80 p-2.5 rounded-xl border border-teal-200/80 space-y-2">
+                <div class="flex items-center justify-between gap-1.5">
+                  <label class="text-[11px] font-bold text-slate-700">Hasil ekg</label>
+                  <div class="flex items-center gap-1">
+                    <button type="button" id="sis_btn_japri_ekg" onclick="clearSisruteAttachment('ekg')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 transition">📲 Japri</button>
+                    <button type="button" id="sis_btn_upload_ekg" onclick="document.getElementById('sis_file_ekg').click()" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition">📤 Upload</button>
+                  </div>
+                </div>
+                <input type="file" id="sis_file_ekg" accept="image/*" class="hidden" onchange="previewSisruteAttachment('ekg', this)">
+                <input type="text" id="sis_hasil_ekg" value="foto japri" placeholder="foto japri / catatan EKG" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+                <div id="sis_preview_wrap_ekg" class="hidden flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg p-1.5">
+                  <img id="sis_preview_img_ekg" src="" alt="Preview EKG" class="w-11 h-11 object-cover rounded border border-emerald-300 shrink-0 bg-white">
+                  <div class="min-w-0 flex-1">
+                    <span class="block text-[10px] font-bold text-emerald-800 truncate" id="sis_file_name_ekg">Foto EKG siap upload</span>
+                    <button type="button" onclick="clearSisruteAttachment('ekg')" class="text-[10px] text-rose-700 font-bold hover:underline">× Hapus / pakai Japri</button>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label class="block text-[11px] font-bold text-slate-700 mb-1">Hasil radio</label>
-                <input type="text" id="sis_hasil_radio" value="foto japri" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+
+              <!-- Hasil Radiologi -->
+              <div class="bg-white/80 p-2.5 rounded-xl border border-teal-200/80 space-y-2">
+                <div class="flex items-center justify-between gap-1.5">
+                  <label class="text-[11px] font-bold text-slate-700">Hasil radio</label>
+                  <div class="flex items-center gap-1">
+                    <button type="button" id="sis_btn_japri_radio" onclick="clearSisruteAttachment('radio')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 transition">📲 Japri</button>
+                    <button type="button" id="sis_btn_upload_radio" onclick="document.getElementById('sis_file_radio').click()" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition">📤 Upload</button>
+                  </div>
+                </div>
+                <input type="file" id="sis_file_radio" accept="image/*" class="hidden" onchange="previewSisruteAttachment('radio', this)">
+                <input type="text" id="sis_hasil_radio" value="foto japri" placeholder="foto japri / catatan Radio" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-teal-500/30">
+                <div id="sis_preview_wrap_radio" class="hidden flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg p-1.5">
+                  <img id="sis_preview_img_radio" src="" alt="Preview Radio" class="w-11 h-11 object-cover rounded border border-emerald-300 shrink-0 bg-white">
+                  <div class="min-w-0 flex-1">
+                    <span class="block text-[10px] font-bold text-emerald-800 truncate" id="sis_file_name_radio">Foto Radio siap upload</span>
+                    <button type="button" onclick="clearSisruteAttachment('radio')" class="text-[10px] text-rose-700 font-bold hover:underline">× Hapus / pakai Japri</button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -537,8 +584,8 @@
     </div>
   </main>
 
-  <script src="/js/supabase-client.js?v=4.21"></script>
-  <script src="/js/lapor.js?v=4.21"></script>
+  <script src="/js/supabase-client.js?v=4.22"></script>
+  <script src="/js/lapor.js?v=4.22"></script>
   <script>
     lucide.createIcons();
     // Register Service Worker for PWA

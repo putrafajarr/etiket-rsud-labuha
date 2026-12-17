@@ -26,7 +26,7 @@ public class MainActivity extends BridgeActivity {
     public static final String DEFAULT_CLOUD_WEB_URL = "https://etiket-rsud-labuha.etiket-itrsudlabuha.workers.dev";
     private static final int REQ_NOTIF_PERM = 1001;
     private static final String KEY_CONFIG_VERSION = "config_version";
-    private static final int TARGET_CONFIG_VERSION = 6;
+    private static final int TARGET_CONFIG_VERSION = 7;
 
     private static volatile boolean sessionOfflineFallback = false;
     private volatile boolean isCheckingFallback = false;

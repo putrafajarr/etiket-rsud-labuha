@@ -132,16 +132,23 @@
 
         <!-- Foto Kendala & Bukti Perbaikan -->
         <div id="photosSection" class="hidden space-y-3">
-          <span class="text-xs font-bold text-slate-700 uppercase tracking-wider block">Foto Terlampir <span class="font-normal text-slate-400 normal-case">(ketuk foto untuk memperbesar)</span></span>
-          <div class="grid grid-cols-2 gap-3">
-            <div id="issuePhotoContainer" class="hidden">
-              <span class="text-[11px] text-slate-500 block mb-1">Foto Kendala Awal:</span>
-              <img id="issuePhoto" src="" alt="Foto Kendala Awal" class="rounded-xl border h-36 w-full object-cover shadow-sm cursor-zoom-in hover:opacity-95 transition" onclick="openTrackPhotoPreview(this.src, 'Foto Kendala Awal')">
+          <span class="text-xs font-bold text-slate-700 uppercase tracking-wider block">Foto Terlampir <span class="font-normal text-slate-400 normal-case">(ketuk foto untuk memperbesar atau tombol Unduh)</span></span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div id="issuePhotoContainer" class="hidden bg-slate-50 p-2 rounded-xl border border-slate-200 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span id="issuePhotoLabel" class="text-[11px] font-semibold text-slate-600">Foto Kendala Awal:</span>
+                <button type="button" onclick="downloadTrackPhoto(document.getElementById('issuePhoto')?.src, 'Foto-Kendala', this)" class="px-2 py-0.5 bg-sky-600 hover:bg-sky-700 text-white rounded-md text-[10px] font-bold transition shrink-0">⬇️ Unduh</button>
+              </div>
+              <img id="issuePhoto" src="" alt="Foto Kendala Awal" class="rounded-xl border h-36 w-full object-cover shadow-sm cursor-zoom-in hover:opacity-95 transition" onclick="openTrackPhotoPreview(this.src, document.getElementById('issuePhotoLabel')?.textContent || 'Foto Kendala Awal')">
             </div>
-            <div id="proofPhotoContainer" class="hidden">
-              <span class="text-[11px] text-emerald-700 font-semibold block mb-1">Bukti Selesai Diperbaiki:</span>
+            <div id="proofPhotoContainer" class="hidden bg-emerald-50/50 p-2 rounded-xl border border-emerald-200 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] text-emerald-700 font-semibold">Bukti Selesai Diperbaiki:</span>
+                <button type="button" onclick="downloadTrackPhoto(document.getElementById('proofPhoto')?.src, 'Bukti-Selesai', this)" class="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[10px] font-bold transition shrink-0">⬇️ Unduh</button>
+              </div>
               <img id="proofPhoto" src="" alt="Bukti Selesai Diperbaiki" class="rounded-xl border border-emerald-200 h-36 w-full object-cover shadow-sm cursor-zoom-in hover:opacity-95 transition" onclick="openTrackPhotoPreview(this.src, 'Foto Bukti Selesai Diperbaiki')">
             </div>
+            <div id="extraTrackPhotosWrap" class="hidden sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
           </div>
         </div>
 
@@ -199,10 +206,32 @@
     </div>
   </div>
 
-  <script src="/js/supabase-client.js?v=4.21"></script>
+  <script src="/js/supabase-client.js?v=4.22"></script>
   <script>
     let currentTicket = null;
     let selectedRating = 0;
+    let extraTrackPhotos = [];
+
+    function parseTrackAttachments(rawDesc) {
+      const full = String(rawDesc || '');
+      const markerRe = /\n*Lampiran Foto Penunjang\s*:\s*\n([\s\S]*)$/i;
+      const match = full.match(markerRe);
+      const attachments = [];
+      let cleanDesc = full;
+      if (match) {
+        const lines = String(match[1] || '').split(/\r?\n/);
+        let allValid = true;
+        for (const ln of lines) {
+          const t = ln.trim();
+          if (!t) continue;
+          const m = t.match(/^-?\s*(Foto [^:\n]+?)\s*:\s*((?:https?:\/\/|data:image\/|\/uploads\/)\S+)$/i);
+          if (m) attachments.push({ label: m[1].trim(), url: m[2].trim() });
+          else { allValid = false; break; }
+        }
+        if (allValid && attachments.length > 0) cleanDesc = full.slice(0, match.index).trim();
+      }
+      return { cleanDesc, attachments };
+    }
 
     document.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
@@ -254,8 +283,9 @@
       document.getElementById('dispTech').textContent = teamList.length > 1
         ? `Tim IT (${teamList.length}): ${teamList.map(c => c.name).join(', ')}`
         : (ticket.assigned_to_name || 'Menunggu Penugasan');
+      const parsedDesc = parseTrackAttachments(ticket.description);
       document.getElementById('dispTitle').textContent = ticket.title;
-      document.getElementById('dispDesc').textContent = ticket.description;
+      document.getElementById('dispDesc').textContent = parsedDesc.cleanDesc;
 
       // Status Banner Color
       const banner = document.getElementById('statusBanner');
@@ -301,13 +331,37 @@
       }
 
       // Photos
+      const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (v => String(v || ''));
       const photosSection = document.getElementById('photosSection');
       const issuePhotoContainer = document.getElementById('issuePhotoContainer');
+      const issuePhotoLabel = document.getElementById('issuePhotoLabel');
       const proofPhotoContainer = document.getElementById('proofPhotoContainer');
+      const extraWrap = document.getElementById('extraTrackPhotosWrap');
+
+      const attachMap = new Map();
+      (parsedDesc.attachments || []).forEach(a => {
+        if (a.url && !attachMap.has(a.url)) attachMap.set(a.url, a.label);
+      });
+      const seenTrackUrls = new Set();
+      const uploadedTrackList = [];
+      if (ticket.photo_url) {
+        seenTrackUrls.add(ticket.photo_url);
+        uploadedTrackList.push({ label: attachMap.get(ticket.photo_url) || 'Foto Kendala Awal', url: ticket.photo_url });
+      }
+      (parsedDesc.attachments || []).forEach(a => {
+        if (a.url && !seenTrackUrls.has(a.url)) {
+          seenTrackUrls.add(a.url);
+          uploadedTrackList.push(a);
+        }
+      });
+
+      const primaryTrackPhoto = uploadedTrackList[0] || null;
+      extraTrackPhotos = uploadedTrackList.slice(1);
 
       let hasPhotos = false;
-      if (ticket.photo_url) {
-        document.getElementById('issuePhoto').src = ticket.photo_url;
+      if (primaryTrackPhoto) {
+        document.getElementById('issuePhoto').src = primaryTrackPhoto.url;
+        if (issuePhotoLabel) issuePhotoLabel.textContent = `${primaryTrackPhoto.label}:`;
         issuePhotoContainer.classList.remove('hidden');
         hasPhotos = true;
       } else {
@@ -322,11 +376,32 @@
         proofPhotoContainer.classList.add('hidden');
       }
 
+      if (extraWrap) {
+        extraWrap.innerHTML = '';
+        if (extraTrackPhotos.length > 0) {
+          extraTrackPhotos.forEach((pItem, idx) => {
+            const card = document.createElement('div');
+            card.className = 'bg-slate-50 p-2 rounded-xl border border-slate-200 space-y-1.5';
+            card.innerHTML = `
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-teal-800 truncate">${esc(pItem.label)}:</span>
+                <button type="button" onclick="downloadExtraTrackPhoto(${idx}, this)" class="px-2 py-0.5 bg-sky-600 hover:bg-sky-700 text-white rounded-md text-[10px] font-bold transition shrink-0">⬇️ Unduh</button>
+              </div>
+              <img src="${esc(pItem.url)}" alt="${esc(pItem.label)}" class="rounded-xl border h-36 w-full object-cover shadow-sm cursor-zoom-in hover:opacity-95 transition" onclick="openExtraTrackPhotoPreview(${idx})">
+            `;
+            extraWrap.appendChild(card);
+          });
+          extraWrap.classList.remove('hidden');
+          hasPhotos = true;
+        } else {
+          extraWrap.classList.add('hidden');
+        }
+      }
+
       if (hasPhotos) photosSection.classList.remove('hidden');
       else photosSection.classList.add('hidden');
 
       // Render Logs
-      const esc = typeof window.escapeHtml === 'function' ? window.escapeHtml : (v => String(v || ''));
       const timeline = document.getElementById('timelineList');
       timeline.innerHTML = '';
       if (logs && logs.length > 0) {
@@ -421,22 +496,68 @@
       if (modal) modal.classList.add('hidden');
     }
 
-    async function downloadTrackPhoto() {
-      const src = document.getElementById('trackPhotoLarge')?.src || '';
+    function openExtraTrackPhotoPreview(idx) {
+      const item = extraTrackPhotos[idx];
+      if (!item || !item.url) return;
+      openTrackPhotoPreview(item.url, item.label);
+    }
+
+    function downloadExtraTrackPhoto(idx, triggerBtn) {
+      const item = extraTrackPhotos[idx];
+      if (!item || !item.url) return;
+      downloadTrackPhoto(item.url, item.label, triggerBtn);
+    }
+
+    async function downloadTrackPhoto(customSrc = null, customLabel = '', triggerBtn = null) {
+      const src = customSrc || document.getElementById('trackPhotoLarge')?.src || '';
       if (!src) return;
+      const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+      if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.innerHTML = '⏳'; }
       try {
         const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();
+        const mime = (blob.type && blob.type.startsWith('image/')) ? blob.type : 'image/jpeg';
+        const ext = mime.includes('png') ? 'png' : (mime.includes('webp') ? 'webp' : 'jpg');
+        const slug = String(customLabel || '').replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '');
+        const safeName = `Foto-${(currentTicket && currentTicket.ticket_no) || 'etiket'}${slug ? '-' + slug : ''}.${ext}`;
+
+        const plugin = window.Capacitor?.Plugins?.EtiketNative;
+        if (plugin) {
+          const base64 = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onloadend = () => {
+              const s = String(r.result || '');
+              resolve(s.includes(',') ? s.split(',')[1] : s);
+            };
+            r.onerror = reject;
+            r.readAsDataURL(blob);
+          });
+          if (typeof plugin.saveImageToDevice === 'function') {
+            const sv = await plugin.saveImageToDevice({ filename: safeName, mimeType: mime, base64 });
+            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: sv?.savedToGallery ? `Foto disimpan ke Galeri (${safeName})` : `Foto diekspor (${safeName})`, showConfirmButton: false, timer: 2200 });
+            return;
+          }
+          if (typeof plugin.exportBase64File === 'function') {
+            await plugin.exportBase64File({ filename: safeName, mimeType: mime, base64 });
+            return;
+          }
+        }
+
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `Foto-${(currentTicket && currentTicket.ticket_no) || 'etiket'}.jpg`;
+        a.download = safeName;
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
       } catch (e) {
         Swal.fire('Info', 'Tekan dan tahan pada gambar untuk menyimpan ke HP Anda.', 'info');
+      } finally {
+        if (triggerBtn) {
+          setTimeout(() => { triggerBtn.disabled = false; triggerBtn.innerHTML = origHtml || '⬇️ Unduh'; }, 1200);
+        }
       }
     }
   </script>

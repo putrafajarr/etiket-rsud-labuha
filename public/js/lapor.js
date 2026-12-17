@@ -81,6 +81,121 @@ function setupSisruteBindings() {
   }
 }
 
+const SISRUTE_ATTACHMENTS = {
+  lab: {
+    fileId: 'sis_file_lab',
+    formField: 'sis_photo_lab',
+    textId: 'sis_hasil_lab',
+    wrapId: 'sis_preview_wrap_lab',
+    imgId: 'sis_preview_img_lab',
+    nameId: 'sis_file_name_lab',
+    japriBtnId: 'sis_btn_japri_lab',
+    uploadBtnId: 'sis_btn_upload_lab',
+    label: 'Foto Lab'
+  },
+  ekg: {
+    fileId: 'sis_file_ekg',
+    formField: 'sis_photo_ekg',
+    textId: 'sis_hasil_ekg',
+    wrapId: 'sis_preview_wrap_ekg',
+    imgId: 'sis_preview_img_ekg',
+    nameId: 'sis_file_name_ekg',
+    japriBtnId: 'sis_btn_japri_ekg',
+    uploadBtnId: 'sis_btn_upload_ekg',
+    label: 'Foto EKG'
+  },
+  radio: {
+    fileId: 'sis_file_radio',
+    formField: 'sis_photo_radio',
+    textId: 'sis_hasil_radio',
+    wrapId: 'sis_preview_wrap_radio',
+    imgId: 'sis_preview_img_radio',
+    nameId: 'sis_file_name_radio',
+    japriBtnId: 'sis_btn_japri_radio',
+    uploadBtnId: 'sis_btn_upload_radio',
+    label: 'Foto Radio'
+  }
+};
+
+function updateSisruteAttachmentToggleUi(key, hasFile) {
+  const cfg = SISRUTE_ATTACHMENTS[key];
+  if (!cfg) return;
+  const japriBtn = document.getElementById(cfg.japriBtnId);
+  const uploadBtn = document.getElementById(cfg.uploadBtnId);
+  if (japriBtn) {
+    japriBtn.className = hasFile
+      ? 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 hover:bg-amber-50 text-slate-600 border border-slate-200 transition'
+      : 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 transition';
+  }
+  if (uploadBtn) {
+    uploadBtn.className = hasFile
+      ? 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600 text-white border border-emerald-700 transition'
+      : 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 transition';
+  }
+}
+
+async function previewSisruteAttachment(key, input) {
+  const cfg = SISRUTE_ATTACHMENTS[key];
+  if (!cfg) return;
+  if (!input || !input.files || !input.files[0]) {
+    clearSisruteAttachment(key);
+    return;
+  }
+  const file = input.files[0];
+  try {
+    let previewUrl = null;
+    if (typeof window.compressImageFile === 'function') {
+      previewUrl = await window.compressImageFile(file, { maxDim: 720, quality: 0.70, maxLength: 350000 });
+    } else {
+      previewUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = e => resolve(e.target.result);
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+    }
+    const imgEl = document.getElementById(cfg.imgId);
+    const wrapEl = document.getElementById(cfg.wrapId);
+    const nameEl = document.getElementById(cfg.nameId);
+    const textEl = document.getElementById(cfg.textId);
+    if (imgEl) imgEl.src = previewUrl || '';
+    if (nameEl) nameEl.textContent = file.name || `${cfg.label} siap upload`;
+    if (wrapEl) wrapEl.classList.remove('hidden');
+    if (textEl && (!textEl.value.trim() || textEl.value.trim().toLowerCase() === 'foto japri')) {
+      textEl.value = 'Terlampir foto upload';
+    }
+    updateSisruteAttachmentToggleUi(key, true);
+  } catch (err) {
+    clearSisruteAttachment(key);
+    Swal.fire({
+      icon: 'warning',
+      title: 'Format Foto Tidak Didukung',
+      text: err.message || 'Silakan pilih file foto/gambar (JPG/PNG).',
+      confirmButtonColor: '#0284c7'
+    });
+  }
+}
+
+function clearSisruteAttachment(key) {
+  const cfg = SISRUTE_ATTACHMENTS[key];
+  if (!cfg) return;
+  const input = document.getElementById(cfg.fileId);
+  const wrap = document.getElementById(cfg.wrapId);
+  const img = document.getElementById(cfg.imgId);
+  const textEl = document.getElementById(cfg.textId);
+  if (input) input.value = '';
+  if (img) img.src = '';
+  if (wrap) wrap.classList.add('hidden');
+  if (textEl && (!textEl.value.trim() || textEl.value.trim().toLowerCase() === 'terlampir foto upload')) {
+    textEl.value = 'foto japri';
+  }
+  updateSisruteAttachmentToggleUi(key, false);
+}
+
+function clearAllSisruteAttachments() {
+  Object.keys(SISRUTE_ATTACHMENTS).forEach(clearSisruteAttachment);
+}
+
 function resetSisruteFormDefaults() {
   const defaults = {
     sis_hasil_lab: 'foto japri',
@@ -90,6 +205,10 @@ function resetSisruteFormDefaults() {
   Object.entries(defaults).forEach(([id, val]) => {
     const el = document.getElementById(id);
     if (el && !el.value.trim()) el.value = val;
+  });
+  Object.entries(SISRUTE_ATTACHMENTS).forEach(([key, cfg]) => {
+    const input = document.getElementById(cfg.fileId);
+    updateSisruteAttachmentToggleUi(key, Boolean(input && input.files && input.files[0]));
   });
   const savedNik = localStorage.getItem('sisrute_nik_petugas') || '';
   const savedPetugas = localStorage.getItem('sisrute_nama_petugas') || localStorage.getItem('reporter_name') || '';
@@ -489,6 +608,14 @@ function setupForm() {
     const assetVal = (document.getElementById('asset_id')?.value || '').trim();
     if (assetVal) formData.set('asset_id', assetVal);
     if (emailVal) formData.set('reporter_email', emailVal);
+    if (isSisrute) {
+      Object.values(SISRUTE_ATTACHMENTS).forEach(cfg => {
+        const fInput = document.getElementById(cfg.fileId);
+        if (fInput && fInput.files && fInput.files[0]) {
+          formData.set(cfg.formField, fInput.files[0]);
+        }
+      });
+    }
 
     btn.disabled = true;
     btn.innerHTML = `<span class="inline-block animate-spin mr-2">🔄</span> Mengirim Laporan...`;
@@ -544,6 +671,7 @@ function setupForm() {
         } else {
           form.reset();
           clearPhotoSelection();
+          clearAllSisruteAttachments();
           resetRoomSelection();
           checkUrlParams();
           loadSavedIdentity();
