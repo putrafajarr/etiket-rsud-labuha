@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.19';
+const APP_WEB_VERSION = '4.20';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
@@ -87,6 +87,17 @@ function isTicketLead(ticket, user = activeUser) {
 function canManageTicketTeam(ticket, user = activeUser) {
   if (!ticket || !user || !ticket.assigned_to) return false;
   return isTicketLead(ticket, user) || isCoordinatorRole(user);
+}
+
+function getTicketTeamNamesDisplay(ticket) {
+  const team = getTicketTeam(ticket);
+  if (team.length > 0) {
+    return team.map(c => c.name).filter(Boolean).join(', ');
+  }
+  if (ticket && ticket.assigned_to_name && String(ticket.assigned_to_name).trim()) {
+    return String(ticket.assigned_to_name).trim();
+  }
+  return activeUser ? activeUser.name : 'Tim IT RSUD Labuha';
 }
 
 function buildTicketTeamUiMeta(ticket) {
@@ -3826,7 +3837,7 @@ async function persistConfiguredActionButtons(list) {
 }
 
 function renderActionWaTemplate(template, ticket, liveNotes, liveSuggestion, options = {}) {
-  const techName = activeUser ? activeUser.name : 'Tim IT RSUD Labuha';
+  const techName = getTicketTeamNamesDisplay(ticket);
   const reporterName = ticket?.reporter_name || 'Bapak/Ibu';
   const roomName = ticket?.room_name || 'Ruangan RSUD';
   const ticketNo = ticket?.ticket_no || '';
@@ -4099,7 +4110,7 @@ async function executeItActionOnTicket(ticket, btn, opts = {}) {
       notifyNativeGeneric(
         isResolvedStatus ? `✅ Tiket Selesai: ${ticket.room_name}` : `${btn.emoji || '🔧'} ${btn.label}: ${ticket.room_name}`,
         isResolvedStatus
-          ? `${ticket.ticket_no} telah selesai dikerjakan oleh ${activeUser.name || 'Tim IT'}${liveNotes ? ' • ' + liveNotes : ''}`
+          ? `${ticket.ticket_no} telah selesai dikerjakan oleh ${getTicketTeamNamesDisplay(ticket)}${liveNotes ? ' • ' + liveNotes : ''}`
           : `${ticket.ticket_no} status: ${targetStatus.toUpperCase()}`,
         {
           ticketId: ticket.id,
@@ -4524,7 +4535,7 @@ function buildWhatsAppMessage(ticket, type, liveNotes, liveSuggestion, options =
       actionLabel: matched.label || options.actionLabel
     });
   }
-  const techName = activeUser ? activeUser.name : 'Tim IT RSUD Labuha';
+  const techName = getTicketTeamNamesDisplay(ticket);
   const reporterName = ticket?.reporter_name || 'Bapak/Ibu';
   const roomName = ticket?.room_name || 'Ruangan RSUD';
   const ticketNo = ticket?.ticket_no || '';
@@ -5426,7 +5437,7 @@ async function exportExcel() {
       loadAppSettings(),
       ensureTicketPhotosForExport(tickets),
       (!window.ExcelJS && typeof window.ensureScriptLoaded === 'function')
-        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.19')
+        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.20')
         : Promise.resolve()
     ]);
     if (!window.ExcelJS) {

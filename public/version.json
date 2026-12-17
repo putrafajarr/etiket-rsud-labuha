@@ -1,7 +1,7 @@
 {
-  "version": "4.19",
-  "releasedAt": "2026-12-17T11:45:00+09:00",
-  "notes": "Perbaikan pembersihan cache APK (APK v1.8) + tampilan versi di menu + bundel offline terbaru agar kerja sama tim dan button kustom selalu aktif di semua HP.",
+  "version": "4.20",
+  "releasedAt": "2026-12-17T12:26:00+09:00",
+  "notes": "Tampilkan seluruh nama anggota tim kerja sama di pesan WhatsApp & kirim ulang WA saat tiket selesai + pembersihan cache APK v1.8.",
   "minApkVersion": "1.8",
   "apkVersion": "1.8",
   "apkVersionCode": 9,
