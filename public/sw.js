@@ -1,18 +1,18 @@
-const CACHE_NAME = 'etiket-rsud-labuha-v22';
+const CACHE_NAME = 'etiket-rsud-labuha-v23';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/lapor.html',
   '/track.html',
   '/qrcodes.html',
-  '/css/custom.css?v=4.18',
-  '/js/supabase-client.js?v=4.18',
-  '/js/qrcode.min.js?v=4.18',
-  '/js/jsqr.min.js?v=4.18',
-  '/js/bcrypt.min.js?v=4.18',
-  '/js/sound.js?v=4.18',
-  '/js/app.js?v=4.18',
-  '/js/lapor.js?v=4.18',
+  '/css/custom.css?v=4.19',
+  '/js/supabase-client.js?v=4.19',
+  '/js/qrcode.min.js?v=4.19',
+  '/js/jsqr.min.js?v=4.19',
+  '/js/bcrypt.min.js?v=4.19',
+  '/js/sound.js?v=4.19',
+  '/js/app.js?v=4.19',
+  '/js/lapor.js?v=4.19',
   '/manifest.json'
 ];
 

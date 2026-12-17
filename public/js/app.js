@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.18';
+const APP_WEB_VERSION = '4.19';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
@@ -218,6 +218,7 @@ async function ensureTicketPhotosForExport(tickets) {
 
 document.addEventListener('DOMContentLoaded', async () => {
   initMobileNativeBridge();
+  updateUiVersionBadges();
   const authed = await checkAuthSession();
   const bootTasks = [
     loadRoomsMaster(),
@@ -446,17 +447,38 @@ async function promptMandatoryApkUpdate(info, apkState) {
   }
 }
 
+function updateUiVersionBadges(apkState = null) {
+  const verLabel = apkState && apkState.isApk
+    ? `Web v${APP_WEB_VERSION} • APK v${apkState.versionName || '1.8'}`
+    : `Web v${APP_WEB_VERSION}`;
+  ['appVersionBadgeDrawer', 'appVersionBadgeSidebar'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = verLabel;
+  });
+}
+
 async function checkForWebAppUpdate(manual = false) {
   if (updateCheckInFlight) return;
   updateCheckInFlight = true;
   try {
-    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const isOfflineApkHost = isRunningInsideApk()
+      && window.location?.protocol === 'https:'
+      && window.location?.hostname === 'localhost';
+    let res = null;
+    if (isOfflineApkHost) {
+      res = await fetch(`https://etiket-rsud-labuha.etiket-itrsudlabuha.workers.dev/version.json?t=${Date.now()}`, { cache: 'no-store' })
+        .catch(() => null);
+    }
+    if (!res || !res.ok) {
+      res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+    }
     if (!res.ok) throw new Error('Gagal memeriksa pembaruan server');
     const info = await res.json();
     if (!info || !info.version) return;
 
     latestServerVersionInfo = info;
     const apkState = await getCurrentApkState();
+    updateUiVersionBadges(apkState);
     const ticketModalOpen = !document.getElementById('ticketModal')?.classList.contains('hidden');
     const loginOverlayOpen = !document.getElementById('loginOverlay')?.classList.contains('hidden');
     const swalVisible = typeof Swal !== 'undefined' && Swal.isVisible();
@@ -810,6 +832,7 @@ async function handleLogin(e) {
     }
     setAuthenticatedUser(authUser);
     document.getElementById('loginOverlay').classList.add('hidden');
+    setTimeout(() => checkForWebAppUpdate(false), 600);
 
     await Promise.all([
       loadTechnicians(),
@@ -5403,7 +5426,7 @@ async function exportExcel() {
       loadAppSettings(),
       ensureTicketPhotosForExport(tickets),
       (!window.ExcelJS && typeof window.ensureScriptLoaded === 'function')
-        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.18')
+        ? window.ensureScriptLoaded('/js/exceljs.min.js?v=4.19')
         : Promise.resolve()
     ]);
     if (!window.ExcelJS) {

@@ -26,7 +26,7 @@ public class MainActivity extends BridgeActivity {
     public static final String DEFAULT_CLOUD_WEB_URL = "https://etiket-rsud-labuha.etiket-itrsudlabuha.workers.dev";
     private static final int REQ_NOTIF_PERM = 1001;
     private static final String KEY_CONFIG_VERSION = "config_version";
-    private static final int TARGET_CONFIG_VERSION = 5;
+    private static final int TARGET_CONFIG_VERSION = 6;
 
     private static volatile boolean sessionOfflineFallback = false;
     private volatile boolean isCheckingFallback = false;
@@ -98,7 +98,7 @@ public class MainActivity extends BridgeActivity {
                     settings.setJavaScriptEnabled(true);
                     settings.setDomStorageEnabled(true);
                     settings.setDatabaseEnabled(true);
-                    settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                    settings.setCacheMode(pendingCacheClearOnLoad ? WebSettings.LOAD_NO_CACHE : WebSettings.LOAD_DEFAULT);
                     if (pendingCacheClearOnLoad) {
                         webView.clearCache(true);
                         pendingCacheClearOnLoad = false;
@@ -187,16 +187,34 @@ public class MainActivity extends BridgeActivity {
         }).start();
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (sessionOfflineFallback) {
+            new Thread(() -> {
+                SharedPreferences prefs = getSharedPreferences(TicketMonitorService.PREFS_NAME, MODE_PRIVATE);
+                String savedUrl = prefs.getString(TicketMonitorService.KEY_SERVER_URL, DEFAULT_CLOUD_WEB_URL);
+                if (savedUrl != null && !savedUrl.trim().isEmpty() && isServerReachable(savedUrl)) {
+                    sessionOfflineFallback = false;
+                    dialogShownThisSession = false;
+                    pendingCacheClearOnLoad = true;
+                    runOnUiThread(this::recreate);
+                }
+            }).start();
+        }
+    }
+
     private boolean isServerReachable(String baseUrl) {
         if (baseUrl == null || baseUrl.trim().isEmpty()) return false;
         String clean = baseUrl.trim();
         if (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(clean + "/manifest.json");
+            URL url = new URL(clean + "/version.json?t=" + System.currentTimeMillis());
             conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(2000);
-            conn.setReadTimeout(2000);
+            conn.setUseCaches(false);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
             conn.setRequestMethod("GET");
             return conn.getResponseCode() == 200;
         } catch (Exception e) {

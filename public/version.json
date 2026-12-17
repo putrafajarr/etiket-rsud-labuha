@@ -1,12 +1,12 @@
 {
-  "version": "4.18",
-  "releasedAt": "2026-12-14T12:42:00+09:00",
-  "notes": "Semua IT dapat menambah/mengedit button aksi & pesan WA (termasuk Sedang Diproses Vendor) dengan variabel {aksi} serta pratinjau pesan otomatis.",
-  "minApkVersion": "1.7",
-  "apkVersion": "1.7",
-  "apkVersionCode": 8,
+  "version": "4.19",
+  "releasedAt": "2026-12-17T11:45:00+09:00",
+  "notes": "Perbaikan pembersihan cache APK (APK v1.8) + tampilan versi di menu + bundel offline terbaru agar kerja sama tim dan button kustom selalu aktif di semua HP.",
+  "minApkVersion": "1.8",
+  "apkVersion": "1.8",
+  "apkVersionCode": 9,
   "forceApkUpdate": true,
   "apkUrl": "https://raw.githubusercontent.com/putrafajarr/etiket-rsud-labuha/main/public/downloads/ETIKET-RSUD-LABUHA.apk",
   "apkFallbackUrl": "https://etiket-rsud-labuha.etiket-itrsudlabuha.workers.dev/downloads/ETIKET-RSUD-LABUHA.apk",
-  "apkNotes": "APK v1.7 mendukung izin kamera WebView untuk Scanner QR dalam aplikasi serta pintasan bebas hemat baterai (Xiaomi/Oppo/Vivo) agar alarm tiket tetap andal."
+  "apkNotes": "APK v1.8 membersihkan cache WebView lama secara otomatis dan menyertakan kerja sama tim, kirim ulang WA saat tiket selesai, serta button kustom {aksi} di bundel offline & online."
 }
