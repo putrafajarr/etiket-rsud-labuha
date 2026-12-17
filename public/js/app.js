@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.24';
+const APP_WEB_VERSION = '4.25';
 let activeReportType = 'kendala';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
@@ -5389,23 +5389,23 @@ function setReportType(type = 'kendala') {
 
   if (btnKendala) {
     btnKendala.className = isSis
-      ? 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-sky-50 text-slate-700 border border-slate-200 flex items-center gap-1.5 transition active:scale-95'
-      : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition active:scale-95';
+      ? 'px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white/80 flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 min-w-0'
+      : 'px-3 py-2 rounded-lg text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 min-w-0';
   }
   if (badgeKendala) {
     badgeKendala.className = isSis
-      ? 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800'
-      : 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white';
+      ? 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800 shrink-0'
+      : 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white shrink-0';
   }
   if (btnSisrute) {
     btnSisrute.className = isSis
-      ? 'px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 text-white shadow-sm flex items-center gap-1.5 transition active:scale-95'
-      : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-teal-50 text-slate-700 border border-slate-200 flex items-center gap-1.5 transition active:scale-95';
+      ? 'px-3 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 min-w-0'
+      : 'px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white/80 flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 min-w-0';
   }
   if (badgeSisrute) {
     badgeSisrute.className = isSis
-      ? 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white'
-      : 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800';
+      ? 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white shrink-0'
+      : 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 shrink-0';
   }
 
   const titleEl = document.getElementById('reportMainTitle');
@@ -5427,8 +5427,8 @@ function setReportType(type = 'kendala') {
       ? 'Rekapitulasi pengajuan rujukan pasien SISRUTE (terpisah dari laporan kendala teknis IT)'
       : 'Rekapitulasi kendala teknis, waktu respon MTTR, dan kepatuhan SLA (terpisah dari rujukan SISRUTE)';
   }
-  if (excelLbl) excelLbl.textContent = isSis ? 'Export Excel SISRUTE (.XLSX)' : 'Export Excel Kendala (.XLSX)';
-  if (printLbl) printLbl.textContent = isSis ? 'Cetak Laporan SISRUTE' : 'Cetak Laporan Kendala';
+  if (excelLbl) excelLbl.textContent = isSis ? 'Excel SISRUTE' : 'Excel Kendala';
+  if (printLbl) printLbl.textContent = isSis ? 'Cetak SISRUTE' : 'Cetak Kendala';
   if (ch1El) ch1El.textContent = isSis ? 'Top Faskes Tujuan Rujukan SISRUTE' : 'Distribusi Kendala Berdasarkan Kategori';
   if (ch2El) ch2El.textContent = isSis ? 'Ruangan Pengirim Rujukan SISRUTE' : 'Top 5 Ruangan Paling Sering Melapor';
   if (techCard) techCard.classList.toggle('hidden', isSis);

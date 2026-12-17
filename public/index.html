@@ -25,7 +25,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <!-- bcryptjs -->
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
-  <link rel="stylesheet" href="/css/custom.css?v=4.24">
+  <link rel="stylesheet" href="/css/custom.css?v=4.25">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
 
@@ -619,38 +619,40 @@
       <!-- TAB 3: LAPORAN & SLA ANALYTICS -->
       <section id="view-reports" class="hidden space-y-6">
         <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5">
-          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div>
+          <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+            <div class="min-w-0">
               <h2 id="reportMainTitle" class="font-bold text-slate-800 text-sm sm:text-base">Laporan &amp; Analitik Kendala IT RSUD Labuha</h2>
               <p id="reportMainSubtitle" class="text-xs text-slate-500">Rekapitulasi kendala teknis, waktu respon MTTR, dan kepatuhan SLA (terpisah dari rujukan SISRUTE)</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <button type="button" onclick="openEditSignersModal()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-slate-800 hover:bg-black text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-95">
-                <i data-lucide="pen-tool" class="w-4 h-4"></i>
+            <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch gap-2 w-full lg:w-auto shrink-0">
+              <button onclick="exportExcel()" class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-sm shadow-emerald-600/20 active:scale-95 whitespace-nowrap min-h-[40px] sm:order-2">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4 shrink-0"></i>
+                <span id="btnExportExcelLabel">Excel Kendala</span>
+              </button>
+              <button onclick="printOfficialReport()" class="px-3 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-sm shadow-sky-600/20 active:scale-95 whitespace-nowrap min-h-[40px] sm:order-3">
+                <i data-lucide="printer" class="w-4 h-4 shrink-0"></i>
+                <span id="btnPrintReportLabel">Cetak Kendala</span>
+              </button>
+              <button type="button" onclick="openEditSignersModal()" class="col-span-2 sm:col-span-1 px-3 py-2.5 bg-slate-800 hover:bg-black text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-95 whitespace-nowrap min-h-[40px] sm:order-1">
+                <i data-lucide="pen-tool" class="w-4 h-4 shrink-0"></i>
                 <span>Edit Penandatangan</span>
-              </button>
-              <button onclick="exportExcel()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-md shadow-emerald-600/20 active:scale-95">
-                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
-                <span id="btnExportExcelLabel">Export Excel Kendala (.XLSX)</span>
-              </button>
-              <button onclick="printOfficialReport()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-md shadow-sky-600/20 active:scale-95">
-                <i data-lucide="printer" class="w-4 h-4"></i>
-                <span id="btnPrintReportLabel">Cetak Laporan Kendala</span>
               </button>
             </div>
           </div>
 
           <!-- Pemisah Jenis Laporan: Kendala IT vs Rujukan SISRUTE -->
-          <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Jenis Laporan:</span>
-            <button type="button" id="btnReportScopeKendala" onclick="setReportType('kendala')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition active:scale-95">
-              <span>🖥️ Laporan Kendala IT</span>
-              <span id="repCountKendalaBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white">0</span>
-            </button>
-            <button type="button" id="btnReportScopeSisrute" onclick="setReportType('sisrute')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-teal-50 text-slate-700 border border-slate-200 flex items-center gap-1.5 transition active:scale-95">
-              <span>🚑 Laporan Rujukan SISRUTE</span>
-              <span id="repCountSisruteBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800">0</span>
-            </button>
+          <div class="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span class="text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wider">Jenis Laporan</span>
+            <div class="bg-slate-100 p-1 rounded-xl border border-slate-200 grid grid-cols-2 sm:inline-flex gap-1 w-full sm:w-auto">
+              <button type="button" id="btnReportScopeKendala" onclick="setReportType('kendala')" class="px-3 py-2 rounded-lg text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 min-w-0">
+                <span class="truncate">🖥️ Kendala IT</span>
+                <span id="repCountKendalaBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white shrink-0">0</span>
+              </button>
+              <button type="button" id="btnReportScopeSisrute" onclick="setReportType('sisrute')" class="px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white/80 flex items-center justify-center gap-1.5 whitespace-nowrap transition active:scale-95 min-w-0">
+                <span class="truncate">🚑 SISRUTE</span>
+                <span id="repCountSisruteBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 shrink-0">0</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -680,10 +682,10 @@
             <div class="font-bold text-sky-950 flex items-center gap-1.5">
               <span>✍️ Pejabat Penandatangan Laporan Resmi</span>
             </div>
-            <p class="text-[11px] text-slate-600 leading-relaxed">
-              <b>Direktur:</b> <span id="reportDirectorPreview" class="font-bold text-slate-800">dr. Surahman, Sp.PD</span> (<span id="reportDirectorNipPreview">NIP. 19780512 200604 1 008</span>)
-              <span class="mx-1.5 text-slate-300">|</span>
-              <b>Kepala Instalasi SIMRS &amp; IT:</b> <span id="reportHeadPreview" class="font-bold text-slate-800">Fahmi Mansur, S.Kom</span> (<span id="reportHeadNipPreview">NIP. 19850914 201001 1 012</span>)
+            <p class="text-[11px] text-slate-600 leading-relaxed space-y-0.5 sm:space-y-0">
+              <span class="block sm:inline"><b>Direktur:</b> <span id="reportDirectorPreview" class="font-bold text-slate-800">dr. Surahman, Sp.PD</span> (<span id="reportDirectorNipPreview">NIP. 19780512 200604 1 008</span>)</span>
+              <span class="mx-1.5 text-slate-300 hidden sm:inline">|</span>
+              <span class="block sm:inline"><b>Kepala Instalasi SIMRS &amp; IT:</b> <span id="reportHeadPreview" class="font-bold text-slate-800">Fahmi Mansur, S.Kom</span> (<span id="reportHeadNipPreview">NIP. 19850914 201001 1 012</span>)</span>
             </p>
           </div>
           <button type="button" onclick="openEditSignersModal()" class="self-start sm:self-center shrink-0 px-3 py-1.5 bg-white hover:bg-sky-100 text-sky-700 border border-sky-300 font-bold rounded-xl text-[11px] transition shadow-xs">
@@ -2112,12 +2114,12 @@
     </div>
   </div>
 
-  <script src="/js/qrcode.min.js?v=4.24"></script>
-  <script src="/js/jsqr.min.js?v=4.24"></script>
-  <script src="/js/bcrypt.min.js?v=4.24"></script>
-  <script src="/js/supabase-client.js?v=4.24"></script>
-  <script src="/js/sound.js?v=4.24"></script>
-  <script src="/js/app.js?v=4.24"></script>
+  <script src="/js/qrcode.min.js?v=4.25"></script>
+  <script src="/js/jsqr.min.js?v=4.25"></script>
+  <script src="/js/bcrypt.min.js?v=4.25"></script>
+  <script src="/js/supabase-client.js?v=4.25"></script>
+  <script src="/js/sound.js?v=4.25"></script>
+  <script src="/js/app.js?v=4.25"></script>
 </body>
 </html>
 
