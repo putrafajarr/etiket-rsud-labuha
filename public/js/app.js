@@ -1,5 +1,5 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.22';
+const APP_WEB_VERSION = '4.23';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
