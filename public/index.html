@@ -25,7 +25,7 @@
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <!-- bcryptjs -->
   <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
-  <link rel="stylesheet" href="/css/custom.css?v=4.23">
+  <link rel="stylesheet" href="/css/custom.css?v=4.24">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col font-sans">
 
@@ -417,6 +417,12 @@
                 <option value="low">🟢 Rendah</option>
               </select>
 
+              <select id="filterTicketKind" onchange="renderTickets()" class="w-full sm:w-auto min-w-0 text-xs py-2 px-2.5 rounded-xl border border-slate-200 bg-white font-medium truncate" title="Pisahkan Kendala IT dan Rujukan SISRUTE">
+                <option value="all">Semua Jenis</option>
+                <option value="kendala">🖥️ Kendala IT</option>
+                <option value="sisrute">🚑 Rujukan SISRUTE</option>
+              </select>
+
               <select id="filterDatePreset" onchange="onTicketDatePresetChange()" class="w-full sm:w-auto min-w-0 text-xs py-2 px-2.5 rounded-xl border border-sky-200 bg-sky-50/70 font-bold text-sky-900 truncate" title="Filter tanggal masuk tiket (Real-Time)">
                 <option value="today">📅 Hari Ini (Live)</option>
                 <option value="yesterday">📆 Kemarin</option>
@@ -612,24 +618,59 @@
 
       <!-- TAB 3: LAPORAN & SLA ANALYTICS -->
       <section id="view-reports" class="hidden space-y-6">
-        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div>
-            <h2 class="font-bold text-slate-800 text-sm sm:text-base">Laporan & Analitik Kinerja IT RSUD Labuha</h2>
-            <p class="text-xs text-slate-500">Rekapitulasi kendala, waktu respon MTTR, dan kepatuhan SLA</p>
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5">
+          <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div>
+              <h2 id="reportMainTitle" class="font-bold text-slate-800 text-sm sm:text-base">Laporan &amp; Analitik Kendala IT RSUD Labuha</h2>
+              <p id="reportMainSubtitle" class="text-xs text-slate-500">Rekapitulasi kendala teknis, waktu respon MTTR, dan kepatuhan SLA (terpisah dari rujukan SISRUTE)</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <button type="button" onclick="openEditSignersModal()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-slate-800 hover:bg-black text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-95">
+                <i data-lucide="pen-tool" class="w-4 h-4"></i>
+                <span>Edit Penandatangan</span>
+              </button>
+              <button onclick="exportExcel()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-md shadow-emerald-600/20 active:scale-95">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                <span id="btnExportExcelLabel">Export Excel Kendala (.XLSX)</span>
+              </button>
+              <button onclick="printOfficialReport()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-md shadow-sky-600/20 active:scale-95">
+                <i data-lucide="printer" class="w-4 h-4"></i>
+                <span id="btnPrintReportLabel">Cetak Laporan Kendala</span>
+              </button>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <button type="button" onclick="openEditSignersModal()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-slate-800 hover:bg-black text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-sm active:scale-95">
-              <i data-lucide="pen-tool" class="w-4 h-4"></i>
-              <span>Edit Penandatangan</span>
+
+          <!-- Pemisah Jenis Laporan: Kendala IT vs Rujukan SISRUTE -->
+          <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Jenis Laporan:</span>
+            <button type="button" id="btnReportScopeKendala" onclick="setReportType('kendala')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition active:scale-95">
+              <span>🖥️ Laporan Kendala IT</span>
+              <span id="repCountKendalaBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white">0</span>
             </button>
-            <button onclick="exportExcel()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-md shadow-emerald-600/20 active:scale-95">
-              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
-              <span>Export Excel (.XLSX)</span>
+            <button type="button" id="btnReportScopeSisrute" onclick="setReportType('sisrute')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-teal-50 text-slate-700 border border-slate-200 flex items-center gap-1.5 transition active:scale-95">
+              <span>🚑 Laporan Rujukan SISRUTE</span>
+              <span id="repCountSisruteBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800">0</span>
             </button>
-            <button onclick="printOfficialReport()" class="flex-1 sm:flex-initial px-3.5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-1.5 shadow-md shadow-sky-600/20 active:scale-95">
-              <i data-lucide="printer" class="w-4 h-4"></i>
-              <span>Cetak Laporan Resmi</span>
-            </button>
+          </div>
+        </div>
+
+        <!-- Ringkasan Periode Laporan Aktif -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Periode</span>
+            <span id="repSummaryTotal" class="text-xl font-black text-slate-800 mt-0.5 block">0</span>
+          </div>
+          <div class="bg-white p-3.5 rounded-2xl border border-emerald-200/80 shadow-xs">
+            <span class="text-[10px] font-bold text-emerald-600 uppercase tracking-wider block">Selesai</span>
+            <span id="repSummaryResolved" class="text-xl font-black text-emerald-700 mt-0.5 block">0</span>
+          </div>
+          <div class="bg-white p-3.5 rounded-2xl border border-sky-200/80 shadow-xs">
+            <span class="text-[10px] font-bold text-sky-600 uppercase tracking-wider block">Sedang Diproses</span>
+            <span id="repSummaryProgress" class="text-xl font-black text-sky-700 mt-0.5 block">0</span>
+          </div>
+          <div class="bg-white p-3.5 rounded-2xl border border-rose-200/80 shadow-xs">
+            <span class="text-[10px] font-bold text-rose-600 uppercase tracking-wider block">Menunggu / Ditugaskan</span>
+            <span id="repSummaryOpen" class="text-xl font-black text-rose-700 mt-0.5 block">0</span>
           </div>
         </div>
 
@@ -713,23 +754,23 @@
         <!-- Charts Grid (Fixed Relative Height Containers) -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-            <h3 class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-4">Distribusi Kendala Berdasarkan Kategori</h3>
+            <h3 id="chart1Title" class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-4">Distribusi Kendala Berdasarkan Kategori</h3>
             <div class="relative w-full h-64">
               <canvas id="categoryChart"></canvas>
             </div>
           </div>
 
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-            <h3 class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-4">Top 5 Ruangan Paling Sering Melapor</h3>
+            <h3 id="chart2Title" class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-4">Top 5 Ruangan Paling Sering Melapor</h3>
             <div class="relative w-full h-64">
               <canvas id="roomChart"></canvas>
             </div>
           </div>
         </div>
 
-        <!-- Technician Leaderboard -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-5">
-          <h3 class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-4">Peringkat & Kinerja Teknisi IT</h3>
+        <!-- Technician Leaderboard (Kendala IT) -->
+        <div id="techLeaderboardCard" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-5">
+          <h3 class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-4">Peringkat &amp; Kinerja Teknisi IT</h3>
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs whitespace-nowrap min-w-[550px]">
               <thead class="bg-slate-50 text-slate-500 uppercase font-bold border-b border-slate-200">
@@ -741,6 +782,35 @@
                 </tr>
               </thead>
               <tbody id="techLeaderboardBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Rekapitulasi Khusus Rujukan SISRUTE -->
+        <div id="sisruteReportTableCard" class="hidden bg-white rounded-2xl border border-teal-200 shadow-sm overflow-hidden p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-teal-950 text-xs sm:text-sm uppercase tracking-wider">🚑 Rekapitulasi Pengajuan Rujukan SISRUTE</h3>
+              <p class="text-[11px] text-slate-500">Terpisah dari laporan kendala teknis. Klik baris atau tombol Detail untuk menyalin data per kolom pasien.</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs min-w-[780px]">
+              <thead class="bg-teal-50 text-teal-900 uppercase font-bold border-b border-teal-200">
+                <tr class="whitespace-nowrap">
+                  <th class="p-3">No Tiket</th>
+                  <th class="p-3">Tanggal &amp; Jam</th>
+                  <th class="p-3">Ruangan Asal</th>
+                  <th class="p-3">No RM &amp; Pasien</th>
+                  <th class="p-3">Diagnosa / ICD</th>
+                  <th class="p-3">Faskes Tujuan</th>
+                  <th class="p-3">Petugas Pengirim</th>
+                  <th class="p-3">Petugas IT</th>
+                  <th class="p-3">Status</th>
+                  <th class="p-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="sisruteReportTableBody" class="divide-y divide-slate-100"></tbody>
             </table>
           </div>
         </div>
@@ -2042,12 +2112,12 @@
     </div>
   </div>
 
-  <script src="/js/qrcode.min.js?v=4.23"></script>
-  <script src="/js/jsqr.min.js?v=4.23"></script>
-  <script src="/js/bcrypt.min.js?v=4.23"></script>
-  <script src="/js/supabase-client.js?v=4.23"></script>
-  <script src="/js/sound.js?v=4.23"></script>
-  <script src="/js/app.js?v=4.23"></script>
+  <script src="/js/qrcode.min.js?v=4.24"></script>
+  <script src="/js/jsqr.min.js?v=4.24"></script>
+  <script src="/js/bcrypt.min.js?v=4.24"></script>
+  <script src="/js/supabase-client.js?v=4.24"></script>
+  <script src="/js/sound.js?v=4.24"></script>
+  <script src="/js/app.js?v=4.24"></script>
 </body>
 </html>
 

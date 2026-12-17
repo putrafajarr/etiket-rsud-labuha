@@ -87,6 +87,33 @@ function resolveSigners(config = {}) {
   return { directorName, directorNip, headName, headNip };
 }
 
+function isSisruteReportTicket(t) {
+  if (!t) return false;
+  const cat = String(t.category_name || '').toLowerCase();
+  const title = String(t.title || '').toLowerCase();
+  const desc = String(t.description || '');
+  return cat.includes('sisrute')
+    || title.includes('rujukan sisrute:')
+    || (/^\s*No Rm\s*:/im.test(desc) && /Diagnosa\s*:/im.test(desc));
+}
+
+function extractSisruteFieldsMap(rawDesc) {
+  const map = {};
+  const lines = String(rawDesc || '').split(/\r?\n/);
+  let currentKey = '';
+  for (const ln of lines) {
+    if (/^\s*Lampiran Foto Penunjang\s*:/i.test(ln)) break;
+    const m = ln.match(/^\s*([A-Za-z0-9 ()\/._-]{2,48}?)\s*:\s*(.*)$/);
+    if (m && !/^(https?|ftp)$/i.test(m[1].trim())) {
+      currentKey = m[1].trim().toLowerCase();
+      map[currentKey] = String(m[2] ?? '').trim();
+    } else if (currentKey && ln.trim()) {
+      map[currentKey] = map[currentKey] ? `${map[currentKey]}\n${ln.trim()}` : ln.trim();
+    }
+  }
+  return map;
+}
+
 class ReportGenerator {
   /**
    * Generate complete Excel file (.xlsx) with multiple analytical sheets
@@ -94,6 +121,7 @@ class ReportGenerator {
   static async generateExcel(filter = {}) {
     const config = await getSettingsConfig();
     const signers = resolveSigners(config);
+    const reportType = filter.reportType === 'sisrute' ? 'sisrute' : (filter.reportType === 'all' ? 'all' : 'kendala');
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'SIM-ETIKET RSUD LABUHA';
     workbook.created = new Date();
@@ -125,39 +153,73 @@ class ReportGenerator {
     }
     sql += ' ORDER BY t.created_at DESC';
 
-    const tickets = await query.all(sql, params);
+    const rawTickets = await query.all(sql, params);
+    const tickets = reportType === 'all'
+      ? rawTickets
+      : rawTickets.filter(t => (reportType === 'sisrute' ? isSisruteReportTicket(t) : !isSisruteReportTicket(t)));
 
-    // SHEET 1: Data Rekapitulasi Tiket
-    const sheet1 = workbook.addWorksheet('Rekap Tiket IT', {
+    // SHEET 1: Data Rekapitulasi (SISRUTE atau Kendala IT)
+    const sheet1 = workbook.addWorksheet(reportType === 'sisrute' ? 'Rekap Rujukan SISRUTE' : 'Rekap Kendala IT', {
       views: [{ showGridLines: true }]
     });
 
-    sheet1.columns = [
-      { header: 'No', key: 'no', width: 6 },
-      { header: 'No Tiket', key: 'ticket_no', width: 18 },
-      { header: 'Tanggal & Jam Lapor', key: 'date', width: 20 },
-      { header: 'Tanggal & Jam Selesai', key: 'resolved_date', width: 20 },
-      { header: 'Lama Pengerjaan', key: 'duration', width: 18 },
-      { header: 'Ruangan / Unit', key: 'room_name', width: 26 },
-      { header: 'Kategori Kendala', key: 'category_name', width: 24 },
-      { header: 'Prioritas', key: 'priority', width: 12 },
-      { header: 'Pelapor', key: 'reporter_name', width: 20 },
-      { header: 'Kontak WA', key: 'reporter_phone', width: 16 },
-      { header: 'Status', key: 'status', width: 14 },
-      { header: 'Teknisi IT', key: 'assigned_to_name', width: 22 },
-      { header: 'Keluhan', key: 'title', width: 32 },
-      { header: 'Tindak Lanjut', key: 'resolution_notes', width: 32 },
-      { header: 'Usulan Perbaikan', key: 'improvement_suggestion', width: 30 },
-      { header: 'Dokumentasi', key: 'documentation', width: 16 }
-    ];
+    if (reportType === 'sisrute') {
+      sheet1.columns = [
+        { header: 'No', key: 'no', width: 6 },
+        { header: 'Nomor Tiket', key: 'ticket_no', width: 18 },
+        { header: 'Tanggal & Jam Lapor', key: 'date', width: 20 },
+        { header: 'Tanggal & Jam Selesai', key: 'resolved_date', width: 20 },
+        { header: 'Lama Proses', key: 'duration', width: 16 },
+        { header: 'Ruangan Asal', key: 'room_name', width: 24 },
+        { header: 'No RM', key: 'no_rm', width: 14 },
+        { header: 'NIK Pasien', key: 'nik', width: 20 },
+        { header: 'No JKN', key: 'no_jkn', width: 18 },
+        { header: 'Nama Pasien', key: 'nama_pasien', width: 24 },
+        { header: 'Jenis Kelamin', key: 'jk', width: 14 },
+        { header: 'Tempat & Tgl Lahir', key: 'ttl', width: 22 },
+        { header: 'Diagnosa', key: 'diagnosa', width: 28 },
+        { header: 'Kode ICD', key: 'kode_icd', width: 12 },
+        { header: 'Alasan Rujuk', key: 'alasan_rujuk', width: 24 },
+        { header: 'Permintaan Layanan', key: 'layanan', width: 22 },
+        { header: 'Faskes Tujuan Rujukan', key: 'faskes_tujuan', width: 26 },
+        { header: 'Transportasi', key: 'transportasi', width: 18 },
+        { header: 'Hasil Lab', key: 'hasil_lab', width: 18 },
+        { header: 'Hasil EKG', key: 'hasil_ekg', width: 18 },
+        { header: 'Hasil Radio', key: 'hasil_radio', width: 18 },
+        { header: 'NIK Petugas', key: 'nik_petugas', width: 20 },
+        { header: 'Nama Petugas', key: 'nama_petugas', width: 22 },
+        { header: 'Petugas IT', key: 'assigned_to_name', width: 22 },
+        { header: 'Status', key: 'status', width: 14 },
+        { header: 'Tindak Lanjut IT', key: 'resolution_notes', width: 30 },
+        { header: 'Dokumentasi', key: 'documentation', width: 16 }
+      ];
+    } else {
+      sheet1.columns = [
+        { header: 'No', key: 'no', width: 6 },
+        { header: 'No Tiket', key: 'ticket_no', width: 18 },
+        { header: 'Tanggal & Jam Lapor', key: 'date', width: 20 },
+        { header: 'Tanggal & Jam Selesai', key: 'resolved_date', width: 20 },
+        { header: 'Lama Pengerjaan', key: 'duration', width: 18 },
+        { header: 'Ruangan / Unit', key: 'room_name', width: 26 },
+        { header: 'Kategori Kendala', key: 'category_name', width: 24 },
+        { header: 'Prioritas', key: 'priority', width: 12 },
+        { header: 'Pelapor', key: 'reporter_name', width: 20 },
+        { header: 'Kontak WA', key: 'reporter_phone', width: 16 },
+        { header: 'Status', key: 'status', width: 14 },
+        { header: 'Teknisi IT', key: 'assigned_to_name', width: 22 },
+        { header: 'Keluhan', key: 'title', width: 32 },
+        { header: 'Tindak Lanjut', key: 'resolution_notes', width: 32 },
+        { header: 'Usulan Perbaikan', key: 'improvement_suggestion', width: 30 },
+        { header: 'Dokumentasi', key: 'documentation', width: 16 }
+      ];
+    }
 
-    // Style Header Sheet 1
     sheet1.getRow(1).height = 28;
     sheet1.getRow(1).eachCell((cell) => {
       cell.fill = {
         type: 'pattern',
         pattern: 'solid',
-        fgColor: { argb: 'FF0284C7' } // Blue primary
+        fgColor: { argb: reportType === 'sisrute' ? 'FF0F766E' : 'FF0284C7' }
       };
       cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -169,39 +231,76 @@ class ReportGenerator {
       };
     });
 
-    // Populate rows
+    const docColIndex = reportType === 'sisrute' ? 26 : 15;
     tickets.forEach((t, idx) => {
       const docUrl = t.proof_photo_url || t.photo_url || '';
       const imgData = resolveDocImageBuffer(docUrl);
       const docLabel = t.proof_photo_url && t.photo_url
-        ? 'Bukti & Kendala'
-        : (t.proof_photo_url ? 'Foto Bukti Selesai' : (t.photo_url ? 'Foto Kendala' : '-'));
+        ? 'Bukti & Lampiran'
+        : (t.proof_photo_url ? 'Foto Bukti Selesai' : (t.photo_url ? 'Lampiran Foto' : '-'));
 
-      const row = sheet1.addRow({
-        no: idx + 1,
-        ticket_no: t.ticket_no,
-        date: formatReportDateTime(t.created_at),
-        resolved_date: formatReportDateTime(t.resolved_at || t.actual_resolve_time || t.closed_at),
-        duration: formatReportDuration(t),
-        room_name: t.room_name,
-        category_name: t.category_name,
-        priority: (t.priority || '').toUpperCase(),
-        reporter_name: t.reporter_name,
-        reporter_phone: t.reporter_phone,
-        status: (t.status || '').toUpperCase(),
-        assigned_to_name: t.assigned_to_name || 'Belum Ditugaskan',
-        title: t.description || t.title || '-',
-        resolution_notes: t.resolution_notes || t.pending_reason || '-',
-        improvement_suggestion: t.improvement_suggestion || '-',
-        documentation: imgData ? '' : docLabel
-      });
+      let rowObj;
+      if (reportType === 'sisrute') {
+        const f = extractSisruteFieldsMap(t.description);
+        const ttl = [f['tempat lahir'], f['tanggal lahir']].filter(v => v && v !== '-').join(', ') || '-';
+        rowObj = {
+          no: idx + 1,
+          ticket_no: t.ticket_no,
+          date: formatReportDateTime(t.created_at),
+          resolved_date: formatReportDateTime(t.resolved_at || t.actual_resolve_time || t.closed_at),
+          duration: formatReportDuration(t),
+          room_name: t.room_name,
+          no_rm: f['no rm'] || '-',
+          nik: f['nik'] || '-',
+          no_jkn: f['no jkn'] || '-',
+          nama_pasien: f['nama pasien'] || t.title || '-',
+          jk: f['jenis kelamin'] || '-',
+          ttl,
+          diagnosa: f['diagnosa'] || '-',
+          kode_icd: f['kode icd'] || '-',
+          alasan_rujuk: f['alasan rujuk'] || '-',
+          layanan: f['permintaan layanan'] || '-',
+          faskes_tujuan: f['faskes tujuan rujukan'] || '-',
+          transportasi: f['transportasi'] || '-',
+          hasil_lab: f['hasil lab'] || '-',
+          hasil_ekg: f['hasil ekg'] || '-',
+          hasil_radio: f['hasil radio'] || '-',
+          nik_petugas: f['nik petugas'] || '-',
+          nama_petugas: f['nama petugas'] || t.reporter_name || '-',
+          assigned_to_name: t.assigned_to_name || 'Belum Ditugaskan',
+          status: (t.status || '').toUpperCase(),
+          resolution_notes: t.resolution_notes || t.pending_reason || '-',
+          documentation: imgData ? '' : docLabel
+        };
+      } else {
+        rowObj = {
+          no: idx + 1,
+          ticket_no: t.ticket_no,
+          date: formatReportDateTime(t.created_at),
+          resolved_date: formatReportDateTime(t.resolved_at || t.actual_resolve_time || t.closed_at),
+          duration: formatReportDuration(t),
+          room_name: t.room_name,
+          category_name: t.category_name,
+          priority: (t.priority || '').toUpperCase(),
+          reporter_name: t.reporter_name,
+          reporter_phone: t.reporter_phone,
+          status: (t.status || '').toUpperCase(),
+          assigned_to_name: t.assigned_to_name || 'Belum Ditugaskan',
+          title: t.description || t.title || '-',
+          resolution_notes: t.resolution_notes || t.pending_reason || '-',
+          improvement_suggestion: t.improvement_suggestion || '-',
+          documentation: imgData ? '' : docLabel
+        };
+      }
+
+      const row = sheet1.addRow(rowObj);
 
       if (imgData) {
         try {
           const imgId = workbook.addImage({ buffer: imgData.buffer, extension: imgData.extension });
           row.height = 48;
           sheet1.addImage(imgId, {
-            tl: { col: 15 + 0.12, row: row.number - 1 + 0.08 },
+            tl: { col: docColIndex + 0.12, row: row.number - 1 + 0.08 },
             ext: { width: 68, height: 48 },
             editAs: 'oneCell'
           });
@@ -308,6 +407,7 @@ class ReportGenerator {
   static async generatePrintableHtml(filter = {}) {
     const config = await getSettingsConfig();
     const signers = resolveSigners(config);
+    const reportType = filter.reportType === 'sisrute' ? 'sisrute' : (filter.reportType === 'all' ? 'all' : 'kendala');
 
     let sql = `
       SELECT t.*, u.name as tech_name
@@ -331,7 +431,10 @@ class ReportGenerator {
     }
     sql += ' ORDER BY t.created_at DESC';
 
-    const tickets = await query.all(sql, params);
+    const rawTickets = await query.all(sql, params);
+    const tickets = reportType === 'all'
+      ? rawTickets
+      : rawTickets.filter(t => (reportType === 'sisrute' ? isSisruteReportTicket(t) : !isSisruteReportTicket(t)));
 
     // Summary statistics
     const totalCount = tickets.length;
@@ -341,11 +444,33 @@ class ReportGenerator {
 
     const rowsHtml = tickets.map((t, idx) => {
       const docUrl = t.proof_photo_url || t.photo_url || '';
-      const docLabel = t.proof_photo_url ? 'Bukti Selesai' : (t.photo_url ? 'Foto Lapor' : '');
+      const docLabel = t.proof_photo_url ? 'Bukti Selesai' : (t.photo_url ? 'Lampiran Foto' : '');
       const docCell = docUrl
         ? `<div style="text-align:center;"><img src="${escapeReportHtml(docUrl)}" alt="${escapeReportHtml(docLabel)}" style="width:46px;height:46px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;display:block;margin:0 auto 2px;"><span style="font-size:6.5pt;color:#475569;">${escapeReportHtml(docLabel)}</span></div>`
         : '<span style="color:#94a3b8;">-</span>';
       const actionText = escapeReportHtml(t.resolution_notes || t.pending_reason || '-');
+
+      if (reportType === 'sisrute') {
+        const f = extractSisruteFieldsMap(t.description);
+        const diagnosaLine = [f['diagnosa'], (f['kode icd'] && f['kode icd'] !== '-') ? `(${f['kode icd']})` : ''].filter(Boolean).join(' ');
+        const pengirimLine = [f['nama petugas'] || t.reporter_name || '-', (f['nik petugas'] && f['nik petugas'] !== '-') ? `NIK: ${f['nik petugas']}` : ''].filter(Boolean).join('<br>');
+        return `
+        <tr>
+          <td style="text-align: center;">${idx + 1}</td>
+          <td style="font-weight: bold; white-space: nowrap;">${escapeReportHtml(t.ticket_no)}</td>
+          <td style="white-space: nowrap; text-align: center; font-size: 7.5pt;">${formatReportDateTime(t.created_at)}</td>
+          <td><strong>${escapeReportHtml(t.room_name)}</strong></td>
+          <td style="text-align:center; font-weight:bold;">${escapeReportHtml(f['no rm'] || '-')}</td>
+          <td><strong>${escapeReportHtml(f['nama pasien'] || t.title || '-')}</strong><br><small style="color:#475569;">JKN: ${escapeReportHtml(f['no jkn'] || '-')}</small></td>
+          <td style="font-size: 7.5pt;"><strong>${escapeReportHtml(diagnosaLine || '-')}</strong><br><small style="color:#64748b;">${escapeReportHtml(f['alasan rujuk'] || '-')}</small></td>
+          <td style="font-size: 7.5pt;"><strong>${escapeReportHtml(f['faskes tujuan rujukan'] || '-')}</strong><br><small style="color:#0369a1;">${escapeReportHtml(f['permintaan layanan'] || '-')}</small></td>
+          <td style="font-size: 7.5pt;">${pengirimLine}</td>
+          <td style="font-size: 7.5pt;">${t.assigned_to_name ? escapeReportHtml(t.assigned_to_name) : '<em style="color:#94a3b8;">-</em>'}<br><small style="color:#475569;">${actionText}</small></td>
+          <td style="text-align: center;">${docCell}</td>
+          <td style="text-align: center;"><span class="status-badge ${escapeReportHtml(t.status)}">${escapeReportHtml(String(t.status || '').toUpperCase())}</span></td>
+        </tr>`;
+      }
+
       const suggestionText = escapeReportHtml(t.improvement_suggestion || '-');
 
       return `
@@ -530,14 +655,14 @@ class ReportGenerator {
         </div>
 
         <div class="report-title">
-          <h3>LAPORAN REKAPITULASI PELAYANAN HELPDESK IT & SIMRS</h3>
+          <h3>${reportType === 'sisrute' ? 'LAPORAN REKAPITULASI RUJUKAN PASIEN SISRUTE' : 'LAPORAN REKAPITULASI PELAYANAN KENDALA HELPDESK IT &amp; SIMRS'}</h3>
           <p>Periode: ${filter.startDate || 'Semua Data'} s/d ${filter.endDate || todayStr}</p>
         </div>
 
         <div class="kpi-container">
           <div class="kpi-card">
             <div class="kpi-num">${totalCount}</div>
-            <div class="kpi-label">Total Tiket Masuk</div>
+            <div class="kpi-label">${reportType === 'sisrute' ? 'Total Rujukan SISRUTE' : 'Total Tiket Kendala'}</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-num" style="color: #166534;">${resolvedCount}</div>
@@ -556,6 +681,21 @@ class ReportGenerator {
         <div class="table-responsive-wrapper">
           <table>
             <thead>
+              ${reportType === 'sisrute' ? `
+              <tr>
+                <th style="width: 26px; text-align: center;">No</th>
+                <th style="width: 92px; text-align: center; white-space: nowrap;">No Tiket</th>
+                <th style="width: 84px; text-align: center; white-space: nowrap;">Tanggal &amp; Jam</th>
+                <th style="min-width: 85px;">Ruangan Asal</th>
+                <th style="width: 68px; text-align: center;">No RM</th>
+                <th style="min-width: 100px;">Nama Pasien</th>
+                <th style="min-width: 110px;">Diagnosa &amp; Alasan</th>
+                <th style="min-width: 100px;">Faskes Tujuan</th>
+                <th style="min-width: 85px;">Petugas Pengirim</th>
+                <th style="min-width: 95px;">Petugas IT &amp; Hasil</th>
+                <th style="width: 68px; text-align: center;">Dokumentasi</th>
+                <th style="width: 70px; text-align: center;">Status</th>
+              </tr>` : `
               <tr>
                 <th style="width: 26px; text-align: center;">No</th>
                 <th style="width: 92px; text-align: center; white-space: nowrap;">No Tiket</th>
@@ -569,7 +709,7 @@ class ReportGenerator {
                 <th style="min-width: 105px;">Usulan Perbaikan</th>
                 <th style="width: 68px; text-align: center;">Dokumentasi</th>
                 <th style="width: 72px; text-align: center;">Status</th>
-              </tr>
+              </tr>`}
             </thead>
             <tbody>
               ${rowsHtml || '<tr><td colspan="12" style="text-align: center; padding: 20px;">Tidak ada data tiket untuk filter ini.</td></tr>'}

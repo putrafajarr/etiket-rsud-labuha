@@ -1,5 +1,6 @@
 // SIM-ETIKET RSUD LABUHA - Core Application Controller
-const APP_WEB_VERSION = '4.23';
+const APP_WEB_VERSION = '4.24';
+let activeReportType = 'kendala';
 let latestServerVersionInfo = null;
 let updateCheckInFlight = false;
 
@@ -1883,12 +1884,15 @@ function filterTicketsByOverdueSla() {
 function getFilteredTickets(list) {
   const search = (document.getElementById('filterSearch')?.value || '').trim().toLowerCase();
   const priority = document.getElementById('filterPriority')?.value || 'all';
+  const ticketKind = document.getElementById('filterTicketKind')?.value || 'all';
   const roomId = document.getElementById('filterRoom')?.value || '';
   const sortBy = document.getElementById('filterSort')?.value || 'newest';
 
   const dateScoped = getDateFilteredTickets(list);
   const filtered = dateScoped.filter(t => {
     if (filterOnlyOverdueSla && !computeTicketSlaMeta(t).isOverdue) return false;
+    if (ticketKind === 'sisrute' && !isSisruteTicket(t)) return false;
+    if (ticketKind === 'kendala' && isSisruteTicket(t)) return false;
     if (priority && priority !== 'all' && t.priority !== priority) return false;
     if (roomId && String(t.room_id) !== String(roomId)) return false;
     if (search) {
@@ -5346,36 +5350,197 @@ function onReportDateChange() {
   loadReportsData();
 }
 
-// Load Reports Charts (Real-Time from Memory with Smooth Update)
+function isSisruteTicket(t) {
+  if (!t) return false;
+  const cat = String(t.category_name || '').toLowerCase();
+  const title = String(t.title || '').toLowerCase();
+  const desc = String(t.description || '');
+  return cat.includes('sisrute')
+    || title.includes('rujukan sisrute:')
+    || (/^\s*No Rm\s*:/im.test(desc) && /Diagnosa\s*:/im.test(desc));
+}
+
+function extractSisruteFieldMap(rawDesc) {
+  const map = {};
+  const { cleanDesc } = stripAttachmentFooterFromDesc(rawDesc || '');
+  const lines = String(cleanDesc || '').split(/\r?\n/);
+  let currentKey = '';
+  for (const ln of lines) {
+    const m = ln.match(/^\s*([A-Za-z0-9 ()\/._-]{2,48}?)\s*:\s*(.*)$/);
+    const k = m ? m[1].trim().toLowerCase() : '';
+    if (m && !/^(https?|ftp)$/i.test(k) && !/^\d{1,2}$/.test(k)) {
+      currentKey = k;
+      map[currentKey] = String(m[2] ?? '').trim();
+    } else if (currentKey && ln.trim()) {
+      map[currentKey] = map[currentKey] ? `${map[currentKey]}\n${ln.trim()}` : ln.trim();
+    }
+  }
+  return map;
+}
+
+function setReportType(type = 'kendala') {
+  activeReportType = type === 'sisrute' ? 'sisrute' : 'kendala';
+  const isSis = activeReportType === 'sisrute';
+
+  const btnKendala = document.getElementById('btnReportScopeKendala');
+  const btnSisrute = document.getElementById('btnReportScopeSisrute');
+  const badgeKendala = document.getElementById('repCountKendalaBadge');
+  const badgeSisrute = document.getElementById('repCountSisruteBadge');
+
+  if (btnKendala) {
+    btnKendala.className = isSis
+      ? 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-sky-50 text-slate-700 border border-slate-200 flex items-center gap-1.5 transition active:scale-95'
+      : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 text-white shadow-sm flex items-center gap-1.5 transition active:scale-95';
+  }
+  if (badgeKendala) {
+    badgeKendala.className = isSis
+      ? 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800'
+      : 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white';
+  }
+  if (btnSisrute) {
+    btnSisrute.className = isSis
+      ? 'px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 text-white shadow-sm flex items-center gap-1.5 transition active:scale-95'
+      : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-teal-50 text-slate-700 border border-slate-200 flex items-center gap-1.5 transition active:scale-95';
+  }
+  if (badgeSisrute) {
+    badgeSisrute.className = isSis
+      ? 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white'
+      : 'px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800';
+  }
+
+  const titleEl = document.getElementById('reportMainTitle');
+  const subEl = document.getElementById('reportMainSubtitle');
+  const excelLbl = document.getElementById('btnExportExcelLabel');
+  const printLbl = document.getElementById('btnPrintReportLabel');
+  const ch1El = document.getElementById('chart1Title');
+  const ch2El = document.getElementById('chart2Title');
+  const techCard = document.getElementById('techLeaderboardCard');
+  const sisCard = document.getElementById('sisruteReportTableCard');
+
+  if (titleEl) {
+    titleEl.textContent = isSis
+      ? 'Laporan & Rekapitulasi Rujukan SISRUTE RSUD Labuha'
+      : 'Laporan & Analitik Kendala IT RSUD Labuha';
+  }
+  if (subEl) {
+    subEl.textContent = isSis
+      ? 'Rekapitulasi pengajuan rujukan pasien SISRUTE (terpisah dari laporan kendala teknis IT)'
+      : 'Rekapitulasi kendala teknis, waktu respon MTTR, dan kepatuhan SLA (terpisah dari rujukan SISRUTE)';
+  }
+  if (excelLbl) excelLbl.textContent = isSis ? 'Export Excel SISRUTE (.XLSX)' : 'Export Excel Kendala (.XLSX)';
+  if (printLbl) printLbl.textContent = isSis ? 'Cetak Laporan SISRUTE' : 'Cetak Laporan Kendala';
+  if (ch1El) ch1El.textContent = isSis ? 'Top Faskes Tujuan Rujukan SISRUTE' : 'Distribusi Kendala Berdasarkan Kategori';
+  if (ch2El) ch2El.textContent = isSis ? 'Ruangan Pengirim Rujukan SISRUTE' : 'Top 5 Ruangan Paling Sering Melapor';
+  if (techCard) techCard.classList.toggle('hidden', isSis);
+  if (sisCard) sisCard.classList.toggle('hidden', !isSis);
+
+  loadReportsData();
+}
+
+function renderSisruteReportTable(sisTickets) {
+  const tbody = document.getElementById('sisruteReportTableBody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+  if (!sisTickets || sisTickets.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="10" class="p-6 text-center text-slate-400 text-xs">Belum ada data rujukan SISRUTE pada periode ini.</td></tr>';
+    return;
+  }
+  const fmtDt = typeof window.formatDateTimeId === 'function' ? window.formatDateTimeId : (iso => new Date(iso).toLocaleString('id-ID'));
+  sisTickets.forEach(t => {
+    const f = extractSisruteFieldMap(t.description);
+    const rm = f['no rm'] || '-';
+    const pasien = f['nama pasien'] || t.title || '-';
+    const diagnosa = [f['diagnosa'], (f['kode icd'] && f['kode icd'] !== '-') ? `(${f['kode icd']})` : ''].filter(Boolean).join(' ') || '-';
+    const faskes = f['faskes tujuan rujukan'] || '-';
+    const pengirim = f['nama petugas'] || t.reporter_name || '-';
+    const itTeam = getTicketTeamNamesDisplay(t) || t.assigned_to_name || '-';
+    const tr = document.createElement('tr');
+    tr.className = 'hover:bg-teal-50/40 transition cursor-pointer';
+    tr.onclick = () => openTicketModal(t.id);
+    tr.innerHTML = `
+      <td class="p-3 font-mono font-bold text-teal-800 whitespace-nowrap">${esc(t.ticket_no)}</td>
+      <td class="p-3 text-slate-600 whitespace-nowrap">${esc(fmtDt(t.created_at))}</td>
+      <td class="p-3 font-semibold text-slate-800">${esc(t.room_name || '-')}</td>
+      <td class="p-3"><span class="font-mono text-[11px] font-bold text-teal-700">${esc(rm)}</span><br><span class="font-semibold text-slate-800">${esc(pasien)}</span></td>
+      <td class="p-3 text-slate-700">${esc(diagnosa)}</td>
+      <td class="p-3 font-semibold text-slate-800">${esc(faskes)}</td>
+      <td class="p-3 text-slate-700">${esc(pengirim)}</td>
+      <td class="p-3 text-slate-700">${esc(t.assigned_to ? itTeam : 'Menunggu')}</td>
+      <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 uppercase">${esc(t.status)}</span></td>
+      <td class="p-3 text-right"><button type="button" onclick="event.stopPropagation(); openTicketModal(${t.id})" class="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[10px] font-bold">Detail / Salin</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function getScopedReportTickets(startDate, endDate, reportType = activeReportType) {
+  let tickets = (allTickets || []).slice();
+  if (startDate) {
+    const sTime = new Date(startDate + 'T00:00:00').getTime();
+    tickets = tickets.filter(t => new Date(t.created_at).getTime() >= sTime);
+  }
+  if (endDate) {
+    const eTime = new Date(endDate + 'T23:59:59').getTime();
+    tickets = tickets.filter(t => new Date(t.created_at).getTime() <= eTime);
+  }
+  const kendalaList = tickets.filter(t => !isSisruteTicket(t));
+  const sisruteList = tickets.filter(t => isSisruteTicket(t));
+  const activeList = reportType === 'sisrute' ? sisruteList : (reportType === 'all' ? tickets : kendalaList);
+  return { activeList, kendalaList, sisruteList, allInPeriod: tickets };
+}
+
+// Load Reports Charts (Separated: Kendala IT vs Rujukan SISRUTE)
 function loadReportsData() {
   updateSignersPreview();
   try {
     const start = document.getElementById('reportStartDate')?.value || '';
     const end = document.getElementById('reportEndDate')?.value || '';
+    const isSis = activeReportType === 'sisrute';
 
-    // Filter tickets based on date range
-    let tickets = (allTickets || []).slice();
-    if (start) {
-      const sTime = new Date(start + 'T00:00:00').getTime();
-      tickets = tickets.filter(t => new Date(t.created_at).getTime() >= sTime);
-    }
-    if (end) {
-      const eTime = new Date(end + 'T23:59:59').getTime();
-      tickets = tickets.filter(t => new Date(t.created_at).getTime() <= eTime);
+    const { activeList: tickets, kendalaList, sisruteList } = getScopedReportTickets(start, end, activeReportType);
+
+    const badgeKendala = document.getElementById('repCountKendalaBadge');
+    const badgeSisrute = document.getElementById('repCountSisruteBadge');
+    if (badgeKendala) badgeKendala.textContent = kendalaList.length;
+    if (badgeSisrute) badgeSisrute.textContent = sisruteList.length;
+
+    const sumTotal = document.getElementById('repSummaryTotal');
+    const sumResolved = document.getElementById('repSummaryResolved');
+    const sumProgress = document.getElementById('repSummaryProgress');
+    const sumOpen = document.getElementById('repSummaryOpen');
+    if (sumTotal) sumTotal.textContent = tickets.length;
+    if (sumResolved) sumResolved.textContent = tickets.filter(t => t.status === 'resolved' || t.status === 'closed').length;
+    if (sumProgress) sumProgress.textContent = tickets.filter(t => t.status === 'in_progress' || t.status === 'pending').length;
+    if (sumOpen) sumOpen.textContent = tickets.filter(t => t.status === 'open' || t.status === 'assigned').length;
+
+    if (isSis) {
+      renderSisruteReportTable(tickets);
+    } else {
+      const sisCard = document.getElementById('sisruteReportTableCard');
+      const techCard = document.getElementById('techLeaderboardCard');
+      if (sisCard) sisCard.classList.add('hidden');
+      if (techCard) techCard.classList.remove('hidden');
     }
 
-    // Category Counts
-    const catMap = {};
+    // Category / Faskes & Room Counts
+    const group1Map = {};
     const roomMap = {};
     tickets.forEach(t => {
-      const cat = t.category_name || 'SIMRS & IT';
-      catMap[cat] = (catMap[cat] || 0) + 1;
+      if (isSis) {
+        const fMap = extractSisruteFieldMap(t.description);
+        const faskes = (fMap['faskes tujuan rujukan'] && fMap['faskes tujuan rujukan'] !== '-') ? fMap['faskes tujuan rujukan'] : 'Belum Diisi';
+        group1Map[faskes] = (group1Map[faskes] || 0) + 1;
+      } else {
+        const cat = t.category_name || 'SIMRS & IT';
+        group1Map[cat] = (group1Map[cat] || 0) + 1;
+      }
       const room = (t.room_name || 'Ruangan').split('(')[0].trim();
       roomMap[room] = (roomMap[room] || 0) + 1;
     });
 
-    const catLabels = Object.keys(catMap);
-    const catCounts = Object.values(catMap);
+    const sortedGroup1 = Object.entries(group1Map).sort((a, b) => b[1] - a[1]);
+    const catLabels = (isSis ? sortedGroup1.slice(0, 6) : sortedGroup1).map(x => x[0]);
+    const catCounts = (isSis ? sortedGroup1.slice(0, 6) : sortedGroup1).map(x => x[1]);
 
     const sortedRooms = Object.entries(roomMap)
       .sort((a, b) => b[1] - a[1])
@@ -5385,7 +5550,7 @@ function loadReportsData() {
 
     if (typeof Chart === 'undefined') return;
 
-    // Category Doughnut Chart
+    // Doughnut Chart
     const canvasCat = document.getElementById('categoryChart');
     if (canvasCat) {
       const ctxCat = canvasCat.getContext('2d');
@@ -5423,6 +5588,8 @@ function loadReportsData() {
       const ctxRoom = canvasRoom.getContext('2d');
       if (roomChartInstance) {
         roomChartInstance.data.labels = roomLabels.length > 0 ? roomLabels : ['Belum Ada Data'];
+        roomChartInstance.data.datasets[0].label = isSis ? 'Jumlah Rujukan SISRUTE' : 'Jumlah Kendala';
+        roomChartInstance.data.datasets[0].backgroundColor = isSis ? '#0d9488' : '#0284c7';
         roomChartInstance.data.datasets[0].data = roomCounts.length > 0 ? roomCounts : [0];
         roomChartInstance.update('none');
       } else {
@@ -5431,9 +5598,9 @@ function loadReportsData() {
           data: {
             labels: roomLabels.length > 0 ? roomLabels : ['Belum Ada Data'],
             datasets: [{
-              label: 'Jumlah Kendala',
+              label: isSis ? 'Jumlah Rujukan SISRUTE' : 'Jumlah Kendala',
               data: roomCounts.length > 0 ? roomCounts : [0],
-              backgroundColor: '#0284c7',
+              backgroundColor: isSis ? '#0d9488' : '#0284c7',
               borderRadius: 6
             }]
           },
@@ -5453,17 +5620,10 @@ function loadReportsData() {
   }
 }
 
-// Generate Official Printable Report HTML Client-Side (Instant in 0ms, 100% reliable in APK)
-function generateClientPrintHtml(startDate, endDate) {
-  let tickets = (allTickets || []).slice();
-  if (startDate) {
-    const sTime = new Date(startDate + 'T00:00:00').getTime();
-    tickets = tickets.filter(t => new Date(t.created_at).getTime() >= sTime);
-  }
-  if (endDate) {
-    const eTime = new Date(endDate + 'T23:59:59').getTime();
-    tickets = tickets.filter(t => new Date(t.created_at).getTime() <= eTime);
-  }
+// Generate Official Printable Report HTML Client-Side (Separated Kendala vs SISRUTE)
+function generateClientPrintHtml(startDate, endDate, reportType = activeReportType) {
+  const isSis = reportType === 'sisrute';
+  const { activeList: tickets } = getScopedReportTickets(startDate, endDate, isSis ? 'sisrute' : 'kendala');
 
   const totalCount = tickets.length;
   const resolvedCount = tickets.filter(t => t.status === 'resolved' || t.status === 'closed').length;
@@ -5486,11 +5646,34 @@ function generateClientPrintHtml(startDate, endDate) {
 
   const rowsHtml = tickets.map((t, idx) => {
     const docUrl = t.proof_photo_url || t.photo_url || '';
-    const docLabel = t.proof_photo_url ? 'Bukti Selesai' : (t.photo_url ? 'Foto Lapor' : '');
+    const docLabel = t.proof_photo_url ? 'Bukti Selesai' : (t.photo_url ? 'Lampiran Foto' : '');
     const docCell = docUrl
       ? `<div style="text-align:center;"><img src="${esc(docUrl)}" alt="${esc(docLabel)}" style="width:46px;height:46px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;display:block;margin:0 auto 2px;"><span style="font-size:6.5pt;color:#475569;">${esc(docLabel)}</span></div>`
       : '<span style="color:#94a3b8;">-</span>';
     const actionText = esc(t.resolution_notes || t.pending_reason || '-');
+
+    if (isSis) {
+      const f = extractSisruteFieldMap(t.description);
+      const diagnosaLine = [f['diagnosa'], (f['kode icd'] && f['kode icd'] !== '-') ? `(${f['kode icd']})` : ''].filter(Boolean).join(' ');
+      const pengirimLine = [f['nama petugas'] || t.reporter_name || '-', (f['nik petugas'] && f['nik petugas'] !== '-') ? `NIK: ${f['nik petugas']}` : ''].filter(Boolean).map(esc).join('<br>');
+      const techNames = getTicketTeamNamesDisplay(t) || t.assigned_to_name || '';
+      return `
+      <tr>
+        <td style="text-align: center;">${idx + 1}</td>
+        <td style="font-weight: bold; white-space: nowrap;">${esc(t.ticket_no)}</td>
+        <td style="white-space: nowrap; text-align: center; font-size: 7.5pt;">${esc(fmtDt(t.created_at))}</td>
+        <td><strong>${esc(t.room_name)}</strong></td>
+        <td style="text-align:center; font-weight:bold;">${esc(f['no rm'] || '-')}</td>
+        <td><strong>${esc(f['nama pasien'] || t.title || '-')}</strong><br><small style="color:#475569;">JKN: ${esc(f['no jkn'] || '-')}</small></td>
+        <td style="font-size: 7.5pt;"><strong>${esc(diagnosaLine || '-')}</strong><br><small style="color:#64748b;">${esc(f['alasan rujuk'] || '-')}</small></td>
+        <td style="font-size: 7.5pt;"><strong>${esc(f['faskes tujuan rujukan'] || '-')}</strong><br><small style="color:#0369a1;">${esc(f['permintaan layanan'] || '-')}</small></td>
+        <td style="font-size: 7.5pt;">${pengirimLine}</td>
+        <td style="font-size: 7.5pt;">${t.assigned_to ? esc(techNames) : '<em style="color:#94a3b8;">-</em>'}<br><small style="color:#475569;">${actionText}</small></td>
+        <td style="text-align: center;">${docCell}</td>
+        <td style="text-align: center;"><span class="status-badge ${esc(t.status)}">${esc(String(t.status || '').toUpperCase())}</span></td>
+      </tr>`;
+    }
+
     const suggestionText = esc(t.improvement_suggestion || '-');
 
     return `
@@ -5667,14 +5850,14 @@ function generateClientPrintHtml(startDate, endDate) {
   </div>
 
   <div class="report-title">
-    <h3>LAPORAN REKAPITULASI PELAYANAN HELPDESK IT &amp; SIMRS</h3>
+    <h3>${isSis ? 'LAPORAN REKAPITULASI RUJUKAN PASIEN SISRUTE' : 'LAPORAN REKAPITULASI PELAYANAN KENDALA HELPDESK IT &amp; SIMRS'}</h3>
     <p>Periode: ${startDate || 'Semua Data'} s/d ${endDate || todayStr}</p>
   </div>
 
   <div class="kpi-container">
     <div class="kpi-card">
       <div class="kpi-num">${totalCount}</div>
-      <div class="kpi-label">Total Tiket Masuk</div>
+      <div class="kpi-label">${isSis ? 'Total Rujukan SISRUTE' : 'Total Tiket Kendala'}</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-num" style="color: #166534;">${resolvedCount}</div>
@@ -5693,6 +5876,21 @@ function generateClientPrintHtml(startDate, endDate) {
   <div class="table-responsive-wrapper">
     <table>
       <thead>
+        ${isSis ? `
+        <tr>
+          <th style="width: 26px; text-align: center;">No</th>
+          <th style="width: 92px; text-align: center; white-space: nowrap;">No Tiket</th>
+          <th style="width: 84px; text-align: center; white-space: nowrap;">Tanggal &amp; Jam</th>
+          <th style="min-width: 85px;">Ruangan Asal</th>
+          <th style="width: 68px; text-align: center;">No RM</th>
+          <th style="min-width: 100px;">Nama Pasien</th>
+          <th style="min-width: 110px;">Diagnosa &amp; Alasan</th>
+          <th style="min-width: 100px;">Faskes Tujuan</th>
+          <th style="min-width: 85px;">Petugas Pengirim</th>
+          <th style="min-width: 95px;">Petugas IT &amp; Hasil</th>
+          <th style="width: 68px; text-align: center;">Dokumentasi</th>
+          <th style="width: 70px; text-align: center;">Status</th>
+        </tr>` : `
         <tr>
           <th style="width: 26px; text-align: center;">No</th>
           <th style="width: 92px; text-align: center; white-space: nowrap;">No Tiket</th>
@@ -5706,7 +5904,7 @@ function generateClientPrintHtml(startDate, endDate) {
           <th style="min-width: 105px;">Usulan Perbaikan</th>
           <th style="width: 68px; text-align: center;">Dokumentasi</th>
           <th style="width: 72px; text-align: center;">Status</th>
-        </tr>
+        </tr>`}
       </thead>
       <tbody>
         ${rowsHtml || '<tr><td colspan="12" style="text-align: center; padding: 20px;">Tidak ada data tiket untuk filter ini.</td></tr>'}
@@ -5733,22 +5931,15 @@ function generateClientPrintHtml(startDate, endDate) {
 </html>`;
 }
 
-// Export Excel (.xlsx) directly client-side using ExcelJS (works 100% on Cloud & Offline)
-async function exportExcel() {
+// Export Excel (.xlsx) directly client-side using ExcelJS (Separated Kendala vs SISRUTE)
+async function exportExcel(reportType = activeReportType) {
+  const isSis = reportType === 'sisrute';
   const start = document.getElementById('reportStartDate')?.value || '';
   const end = document.getElementById('reportEndDate')?.value || '';
 
-  let tickets = (allTickets || []).slice();
-  if (start) {
-    const sTime = new Date(start + 'T00:00:00').getTime();
-    tickets = tickets.filter(t => new Date(t.created_at).getTime() >= sTime);
-  }
-  if (end) {
-    const eTime = new Date(end + 'T23:59:59').getTime();
-    tickets = tickets.filter(t => new Date(t.created_at).getTime() <= eTime);
-  }
+  const { activeList: tickets } = getScopedReportTickets(start, end, isSis ? 'sisrute' : 'kendala');
 
-  Swal.fire({ title: 'Menyiapkan File Excel...', didOpen: () => Swal.showLoading(), allowOutsideClick: false });
+  Swal.fire({ title: `Menyiapkan Excel ${isSis ? 'SISRUTE' : 'Kendala IT'}...`, didOpen: () => Swal.showLoading(), allowOutsideClick: false });
 
   try {
     await Promise.all([
@@ -5824,60 +6015,130 @@ async function exportExcel() {
 
     const workbook = new window.ExcelJS.Workbook();
     workbook.creator = 'SIM-ETIKET IT RSUD Labuha';
-    const sheet = workbook.addWorksheet('Rekap E-Tiket IT');
+    const sheet = workbook.addWorksheet(isSis ? 'Rekap Rujukan SISRUTE' : 'Rekap Kendala IT');
 
-    sheet.columns = [
-      { header: 'No', key: 'no', width: 6 },
-      { header: 'Nomor Tiket', key: 'ticket_no', width: 18 },
-      { header: 'Tanggal & Jam Lapor', key: 'created_at', width: 20 },
-      { header: 'Tanggal & Jam Selesai', key: 'resolved_at', width: 20 },
-      { header: 'Lama Pengerjaan', key: 'duration', width: 18 },
-      { header: 'Ruangan / Unit', key: 'room_name', width: 26 },
-      { header: 'Kategori', key: 'category_name', width: 22 },
-      { header: 'Prioritas', key: 'priority', width: 12 },
-      { header: 'Pelapor', key: 'reporter_name', width: 20 },
-      { header: 'No. WhatsApp', key: 'reporter_phone', width: 16 },
-      { header: 'Keluhan', key: 'description', width: 34 },
-      { header: 'Teknisi Bertugas', key: 'assigned_to_name', width: 22 },
-      { header: 'Status', key: 'status', width: 14 },
-      { header: 'Tindak Lanjut', key: 'resolution_notes', width: 32 },
-      { header: 'Usulan Perbaikan', key: 'improvement_suggestion', width: 30 },
-      { header: 'Dokumentasi', key: 'documentation', width: 16 }
-    ];
+    if (isSis) {
+      sheet.columns = [
+        { header: 'No', key: 'no', width: 6 },
+        { header: 'Nomor Tiket', key: 'ticket_no', width: 18 },
+        { header: 'Tanggal & Jam Lapor', key: 'created_at', width: 20 },
+        { header: 'Tanggal & Jam Selesai', key: 'resolved_at', width: 20 },
+        { header: 'Lama Proses', key: 'duration', width: 16 },
+        { header: 'Ruangan Asal', key: 'room_name', width: 24 },
+        { header: 'No RM', key: 'no_rm', width: 14 },
+        { header: 'NIK Pasien', key: 'nik', width: 20 },
+        { header: 'No JKN', key: 'no_jkn', width: 18 },
+        { header: 'Nama Pasien', key: 'nama_pasien', width: 24 },
+        { header: 'Jenis Kelamin', key: 'jk', width: 14 },
+        { header: 'Tempat & Tgl Lahir', key: 'ttl', width: 22 },
+        { header: 'Diagnosa', key: 'diagnosa', width: 28 },
+        { header: 'Kode ICD', key: 'kode_icd', width: 12 },
+        { header: 'Alasan Rujuk', key: 'alasan_rujuk', width: 24 },
+        { header: 'Permintaan Layanan', key: 'layanan', width: 22 },
+        { header: 'Faskes Tujuan Rujukan', key: 'faskes_tujuan', width: 26 },
+        { header: 'Transportasi', key: 'transportasi', width: 18 },
+        { header: 'Hasil Lab', key: 'hasil_lab', width: 18 },
+        { header: 'Hasil EKG', key: 'hasil_ekg', width: 18 },
+        { header: 'Hasil Radio', key: 'hasil_radio', width: 18 },
+        { header: 'NIK Petugas', key: 'nik_petugas', width: 20 },
+        { header: 'Nama Petugas', key: 'nama_petugas', width: 22 },
+        { header: 'Petugas IT', key: 'assigned_to_name', width: 22 },
+        { header: 'Status', key: 'status', width: 14 },
+        { header: 'Tindak Lanjut IT', key: 'resolution_notes', width: 30 },
+        { header: 'Dokumentasi', key: 'documentation', width: 16 }
+      ];
+    } else {
+      sheet.columns = [
+        { header: 'No', key: 'no', width: 6 },
+        { header: 'Nomor Tiket', key: 'ticket_no', width: 18 },
+        { header: 'Tanggal & Jam Lapor', key: 'created_at', width: 20 },
+        { header: 'Tanggal & Jam Selesai', key: 'resolved_at', width: 20 },
+        { header: 'Lama Pengerjaan', key: 'duration', width: 18 },
+        { header: 'Ruangan / Unit', key: 'room_name', width: 26 },
+        { header: 'Kategori', key: 'category_name', width: 22 },
+        { header: 'Prioritas', key: 'priority', width: 12 },
+        { header: 'Pelapor', key: 'reporter_name', width: 20 },
+        { header: 'No. WhatsApp', key: 'reporter_phone', width: 16 },
+        { header: 'Keluhan', key: 'description', width: 34 },
+        { header: 'Teknisi Bertugas', key: 'assigned_to_name', width: 22 },
+        { header: 'Status', key: 'status', width: 14 },
+        { header: 'Tindak Lanjut', key: 'resolution_notes', width: 32 },
+        { header: 'Usulan Perbaikan', key: 'improvement_suggestion', width: 30 },
+        { header: 'Dokumentasi', key: 'documentation', width: 16 }
+      ];
+    }
 
     const headerRow = sheet.getRow(1);
     headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0284C7' } };
+    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isSis ? 'FF0F766E' : 'FF0284C7' } };
     headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
     headerRow.height = 24;
 
+    const excelDocColIndex = isSis ? 26 : 15;
     tickets.forEach((t, idx) => {
       const docUrl = resolvedExcelImgs[t.id] || t.proof_photo_url || t.photo_url || '';
       const dataImgMatch = typeof docUrl === 'string'
         ? docUrl.match(/^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i)
         : null;
       const docLabel = t.proof_photo_url && t.photo_url
-        ? 'Bukti & Kendala'
-        : (t.proof_photo_url ? 'Foto Bukti Selesai' : (t.photo_url ? 'Foto Kendala' : '-'));
+        ? 'Bukti & Lampiran'
+        : (t.proof_photo_url ? 'Foto Bukti Selesai' : (t.photo_url ? 'Lampiran Foto' : '-'));
 
-      const row = sheet.addRow({
-        no: idx + 1,
-        ticket_no: t.ticket_no || '-',
-        created_at: fmtDt(t.created_at),
-        resolved_at: fmtDt(t.resolved_at || t.actual_resolve_time || t.closed_at),
-        duration: fmtDur(t),
-        room_name: t.room_name || '-',
-        category_name: t.category_name || '-',
-        priority: String(t.priority || 'medium').toUpperCase(),
-        reporter_name: t.reporter_name || '-',
-        reporter_phone: t.reporter_phone || '-',
-        description: t.description || t.title || '-',
-        assigned_to_name: t.assigned_to_name || 'Belum Ditugaskan',
-        status: String(t.status || 'open').toUpperCase(),
-        resolution_notes: t.resolution_notes || t.pending_reason || '-',
-        improvement_suggestion: t.improvement_suggestion || '-',
-        documentation: dataImgMatch ? '' : docLabel
-      });
+      let rowObj;
+      if (isSis) {
+        const f = extractSisruteFieldMap(t.description);
+        const ttl = [f['tempat lahir'], f['tanggal lahir']].filter(v => v && v !== '-').join(', ') || '-';
+        rowObj = {
+          no: idx + 1,
+          ticket_no: t.ticket_no || '-',
+          created_at: fmtDt(t.created_at),
+          resolved_at: fmtDt(t.resolved_at || t.actual_resolve_time || t.closed_at),
+          duration: fmtDur(t),
+          room_name: t.room_name || '-',
+          no_rm: f['no rm'] || '-',
+          nik: f['nik'] || '-',
+          no_jkn: f['no jkn'] || '-',
+          nama_pasien: f['nama pasien'] || t.title || '-',
+          jk: f['jenis kelamin'] || '-',
+          ttl,
+          diagnosa: f['diagnosa'] || '-',
+          kode_icd: f['kode icd'] || '-',
+          alasan_rujuk: f['alasan rujuk'] || '-',
+          layanan: f['permintaan layanan'] || '-',
+          faskes_tujuan: f['faskes tujuan rujukan'] || '-',
+          transportasi: f['transportasi'] || '-',
+          hasil_lab: f['hasil lab'] || '-',
+          hasil_ekg: f['hasil ekg'] || '-',
+          hasil_radio: f['hasil radio'] || '-',
+          nik_petugas: f['nik petugas'] || '-',
+          nama_petugas: f['nama petugas'] || t.reporter_name || '-',
+          assigned_to_name: (t.assigned_to ? (getTicketTeamNamesDisplay(t) || t.assigned_to_name) : '') || 'Belum Ditugaskan',
+          status: String(t.status || 'open').toUpperCase(),
+          resolution_notes: t.resolution_notes || t.pending_reason || '-',
+          documentation: dataImgMatch ? '' : docLabel
+        };
+      } else {
+        rowObj = {
+          no: idx + 1,
+          ticket_no: t.ticket_no || '-',
+          created_at: fmtDt(t.created_at),
+          resolved_at: fmtDt(t.resolved_at || t.actual_resolve_time || t.closed_at),
+          duration: fmtDur(t),
+          room_name: t.room_name || '-',
+          category_name: t.category_name || '-',
+          priority: String(t.priority || 'medium').toUpperCase(),
+          reporter_name: t.reporter_name || '-',
+          reporter_phone: t.reporter_phone || '-',
+          description: t.description || t.title || '-',
+          assigned_to_name: (t.assigned_to ? (getTicketTeamNamesDisplay(t) || t.assigned_to_name) : '') || 'Belum Ditugaskan',
+          status: String(t.status || 'open').toUpperCase(),
+          resolution_notes: t.resolution_notes || t.pending_reason || '-',
+          improvement_suggestion: t.improvement_suggestion || '-',
+          documentation: dataImgMatch ? '' : docLabel
+        };
+      }
+
+      const row = sheet.addRow(rowObj);
 
       if (dataImgMatch) {
         try {
@@ -5885,7 +6146,7 @@ async function exportExcel() {
           const imgId = workbook.addImage({ base64: dataImgMatch[2], extension: ext });
           row.height = 48;
           sheet.addImage(imgId, {
-            tl: { col: 15 + 0.12, row: row.number - 1 + 0.08 },
+            tl: { col: excelDocColIndex + 0.12, row: row.number - 1 + 0.08 },
             ext: { width: 68, height: 48 },
             editAs: 'oneCell'
           });
@@ -5923,7 +6184,8 @@ async function exportExcel() {
     sigNipsRow.getCell(12).value = signers.headNip;
 
     const buffer = await workbook.xlsx.writeBuffer();
-    const filename = `Rekap-ETiket-RSUD-Labuha-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const prefix = isSis ? 'Rekap-SISRUTE-RSUD-Labuha' : 'Rekap-Kendala-IT-RSUD-Labuha';
+    const filename = `${prefix}-${new Date().toISOString().slice(0, 10)}.xlsx`;
     const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
     if (window.Capacitor?.Plugins?.EtiketNative?.exportBase64File) {
@@ -5962,8 +6224,9 @@ async function exportExcel() {
   }
 }
 
-// Print Official HTML / PDF (Refreshes latest signers & fetches period photos on demand)
-async function printOfficialReport() {
+// Print Official HTML / PDF (Separated Kendala vs SISRUTE)
+async function printOfficialReport(reportType = activeReportType) {
+  const isSis = reportType === 'sisrute';
   const start = document.getElementById('reportStartDate')?.value || '';
   const end = document.getElementById('reportEndDate')?.value || '';
 
@@ -5976,20 +6239,12 @@ async function printOfficialReport() {
     frame.srcdoc = '';
     if (loading) loading.classList.remove('hidden');
     try {
-      let ticketsForPeriod = (allTickets || []).slice();
-      if (start) {
-        const sTime = new Date(start + 'T00:00:00').getTime();
-        ticketsForPeriod = ticketsForPeriod.filter(t => new Date(t.created_at).getTime() >= sTime);
-      }
-      if (end) {
-        const eTime = new Date(end + 'T23:59:59').getTime();
-        ticketsForPeriod = ticketsForPeriod.filter(t => new Date(t.created_at).getTime() <= eTime);
-      }
+      const { activeList: ticketsForPeriod } = getScopedReportTickets(start, end, isSis ? 'sisrute' : 'kendala');
       await Promise.all([
         loadAppSettings(),
         ensureTicketPhotosForExport(ticketsForPeriod)
       ]);
-      const html = generateClientPrintHtml(start, end);
+      const html = generateClientPrintHtml(start, end, isSis ? 'sisrute' : 'kendala');
       frame.srcdoc = html;
     } catch (err) {
       console.error('Print report error:', err);
@@ -5999,7 +6254,7 @@ async function printOfficialReport() {
     }
   } else {
     let url = '/api/reports/print-html';
-    const params = [];
+    const params = [`reportType=${encodeURIComponent(isSis ? 'sisrute' : 'kendala')}`];
     if (start) params.push(`startDate=${encodeURIComponent(start)}`);
     if (end) params.push(`endDate=${encodeURIComponent(end)}`);
     if (params.length > 0) url += `?${params.join('&')}`;
@@ -6023,7 +6278,9 @@ function printReportIframe() {
   const frame = document.getElementById('reportPrintFrame');
   if (window.Capacitor?.Plugins?.EtiketNative?.printHtml && frame && frame.srcdoc) {
     window.Capacitor.Plugins.EtiketNative.printHtml({
-      title: 'Laporan Rekapitulasi E-Tiket IT RSUD Labuha',
+      title: activeReportType === 'sisrute'
+        ? 'Laporan Rekapitulasi Rujukan SISRUTE RSUD Labuha'
+        : 'Laporan Rekapitulasi Kendala IT RSUD Labuha',
       html: frame.srcdoc
     }).catch(err => {
       Swal.fire('Info Cetak', err.message || 'Gagal membuka dialog cetak Android', 'info');

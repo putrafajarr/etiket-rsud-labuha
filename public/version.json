@@ -1,7 +1,7 @@
 {
-  "version": "4.23",
-  "releasedAt": "2026-12-17T13:08:00+09:00",
-  "notes": "Kolom foto penunjang SISRUTE (Hasil Lab, EKG, Radiologi) kini bersih tanpa teks default 'foto japri', tetap opsional isi catatan atau upload foto.",
+  "version": "4.24",
+  "releasedAt": "2026-12-17T13:20:00+09:00",
+  "notes": "Foto Bukti Kendala disembunyikan otomatis saat pilih SISRUTE, serta pemisahan penuh Laporan Rujukan SISRUTE dan Laporan Kendala IT (UI, Cetak PDF, & Export Excel).",
   "minApkVersion": "1.9",
   "apkVersion": "1.9",
   "apkVersionCode": 10,

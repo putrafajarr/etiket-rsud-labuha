@@ -6,9 +6,15 @@ const ReportGenerator = require('../services/reportGenerator');
 // GET analytics & KPI summary
 router.get('/stats', async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, reportType = 'kendala' } = req.query;
+    const sisClause = `(LOWER(COALESCE(category_name, '')) LIKE '%sisrute%' OR LOWER(COALESCE(title, '')) LIKE '%rujukan sisrute%' OR (COALESCE(description, '') LIKE '%No Rm :%' AND COALESCE(description, '') LIKE '%Diagnosa :%'))`;
     let dateFilter = '';
     const params = [];
+    if (reportType === 'sisrute') {
+      dateFilter += ` AND ${sisClause}`;
+    } else if (reportType !== 'all') {
+      dateFilter += ` AND NOT ${sisClause}`;
+    }
     if (startDate) {
       dateFilter += ' AND created_at >= ?';
       params.push(startDate + ' 00:00:00');
@@ -100,10 +106,11 @@ router.get('/stats', async (req, res) => {
 // GET export Excel file
 router.get('/export-excel', async (req, res) => {
   try {
-    const { startDate, endDate, roomId, status } = req.query;
-    const workbook = await ReportGenerator.generateExcel({ startDate, endDate, roomId, status });
+    const { startDate, endDate, roomId, status, reportType = 'kendala' } = req.query;
+    const workbook = await ReportGenerator.generateExcel({ startDate, endDate, roomId, status, reportType });
 
-    const filename = `Laporan_ETIKET_RSUD_LABUHA_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const prefix = reportType === 'sisrute' ? 'Laporan_SISRUTE_RSUD_LABUHA' : 'Laporan_Kendala_IT_RSUD_LABUHA';
+    const filename = `${prefix}_${new Date().toISOString().slice(0, 10)}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
 
@@ -118,8 +125,8 @@ router.get('/export-excel', async (req, res) => {
 // GET printable HTML report
 router.get('/print-html', async (req, res) => {
   try {
-    const { startDate, endDate, status } = req.query;
-    const html = await ReportGenerator.generatePrintableHtml({ startDate, endDate, status });
+    const { startDate, endDate, status, reportType = 'kendala' } = req.query;
+    const html = await ReportGenerator.generatePrintableHtml({ startDate, endDate, status, reportType });
     res.send(html);
   } catch (err) {
     console.error('Print HTML error:', err);

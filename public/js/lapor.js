@@ -206,10 +206,12 @@ function toggleCategorySpecificForm() {
   const descEl = document.getElementById('description');
   const sisSection = document.getElementById('sisruteFormSection');
   const assetContainer = document.getElementById('assetSelectContainer');
+  const photoSection = document.getElementById('photoUploadSection');
 
   if (stdWrap) stdWrap.classList.toggle('hidden', isSisrute);
   if (descEl) descEl.required = !isSisrute;
   if (sisSection) sisSection.classList.toggle('hidden', !isSisrute);
+  if (photoSection) photoSection.classList.toggle('hidden', isSisrute);
   if (isSisrute && assetContainer) assetContainer.classList.add('hidden');
 
   SISRUTE_REQUIRED_FIELDS.forEach(f => {
@@ -218,6 +220,7 @@ function toggleCategorySpecificForm() {
   });
 
   if (isSisrute) {
+    clearPhotoSelection();
     resetSisruteFormDefaults();
   }
 }
@@ -591,6 +594,7 @@ function setupForm() {
     if (assetVal) formData.set('asset_id', assetVal);
     if (emailVal) formData.set('reporter_email', emailVal);
     if (isSisrute) {
+      formData.delete('photo');
       Object.values(SISRUTE_ATTACHMENTS).forEach(cfg => {
         const fInput = document.getElementById(cfg.fileId);
         if (fInput && fInput.files && fInput.files[0]) {
